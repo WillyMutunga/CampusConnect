@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+vendor/
+
+# Build outputs
+frontend/dist/
+dist/
+build/
+
+# Environment & local config
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Runtime uploaded files (keep seeded sample documents)
+backend/public/uploads/*
+!backend/public/uploads/Senate_Approved_Exam_Moderation_Policy_2026.pdf
+!backend/public/uploads/GPU_Cluster_Lab4_Access_Guide.pdf
+!backend/public/uploads/Industry_Advisory_Board_Agenda_2026.docx
+!backend/public/uploads/IEEE_Symposium_Budget_2026.xlsx

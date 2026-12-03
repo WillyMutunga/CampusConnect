@@ -1,0 +1,730 @@
+<?php
+declare(strict_types=1);
+
+namespace CampusConnect\Controllers;
+
+use CampusConnect\Database;
+use CampusConnect\Auth\AuthMiddleware;
+use CampusConnect\Services\EventBroadcaster;
+use Exception;
+
+class MessageController
+{
+    /**
+     * Helper to load attachments and reaction pills for an array of messages
+     */
+    private function enrichMessages(array $messages, string $currentStaffId): array
+    {
+        if (empty($messages)) {
+            return [];
+        }
+
+        $messageIds = array_column($messages, 'id');
+        $placeholders = implode(',', array_fill(0, count($messageIds), '?'));
+
+        // Fetch attachments
+        $attachments = Database::fetchAll("
+            SELECT id, message_id, file_name, file_url, file_size, mime_type, uploaded_at
+            FROM message_attachments
+            WHERE message_id IN ({$placeholders})
+            ORDER BY uploaded_at ASC
+        ", $messageIds);
+
+        $attachmentsByMsg = [];
+        foreach ($attachments as $att) {
+            $attachmentsByMsg[$att['message_id']][] = $att;
+        }
+
+        // Fetch reactions with counts and who reacted
+        $reactions = Database::fetchAll("
+            SELECT 
+                mr.message_id,
+                mr.emoji,
+                COUNT(*) as count,
+                bool_or(mr.staff_id = ?) as user_reacted,
+                string_agg(sp.first_name || ' ' || sp.last_name, ', ') as reactor_names
+            FROM message_reactions mr
+            JOIN staff_profiles sp ON sp.id = mr.staff_id
+            WHERE mr.message_id IN ({$placeholders})
+            GROUP BY mr.message_id, mr.emoji
+        ", array_merge([$currentStaffId], $messageIds));
+
+        $reactionsByMsg = [];
+        foreach ($reactions as $rx) {
+            $reactionsByMsg[$rx['message_id']][] = [
+                'emoji' => $rx['emoji'],
+                'count' => (int)$rx['count'],
+                'user_reacted' => (bool)$rx['user_reacted'],
+                'reactors' => $rx['reactor_names']
+            ];
+        }
+
+        foreach ($messages as &$msg) {
+            $msg['attachments'] = $attachmentsByMsg[$msg['id']] ?? [];
+            $msg['reactions'] = $reactionsByMsg[$msg['id']] ?? [];
+            $msg['is_mine'] = ($msg['sender_id'] === $currentStaffId);
+        }
+
+        return $messages;
+    }
+
+    /**
+     * GET /api/channels/{id}/messages?cursor=...&limit=30
+     */
+    public function index(array $params, array $input, array $currentStaff): array
+    {
+        $channelId = $params['id'];
+        $limit = min((int)($_GET['limit'] ?? 40), 100);
+        $cursor = $_GET['cursor'] ?? null; // ISO timestamp or message id
+
+        $where = "m.channel_id = :channel_id";
+        $queryParams = ['channel_id' => $channelId];
+
+        if ($cursor) {
+            $where .= " AND m.created_at < :cursor";
+            $queryParams['cursor'] = $cursor;
+        }
+
+        $sql = "
+            SELECT 
+                m.id,
+                m.channel_id,
+                m.sender_id,
+                m.recipient_id,
+                m.content,
+                m.message_type,
+                m.is_official_memo,
+                m.is_pinned,
+                m.memo_reference_no,
+                m.memo_priority,
+                m.created_at,
+                m.updated_at,
+                sp.first_name as sender_first_name,
+                sp.last_name as sender_last_name,
+                sp.designation as sender_designation,
+                sp.avatar_url as sender_avatar_url,
+                sp.payroll_number as sender_payroll_number,
+                d.name as sender_department_name,
+                d.code as sender_department_code,
+                u.role as sender_role
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE {$where}
+            ORDER BY m.created_at DESC
+            LIMIT :limit
+        ";
+
+        $stmt = Database::getConnection()->prepare($sql);
+        foreach ($queryParams as $key => $val) {
+            $stmt->bindValue(":{$key}", $val);
+        }
+        $stmt->bindValue(':limit', $limit + 1, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+
+        $hasMore = count($rows) > $limit;
+        if ($hasMore) {
+            array_pop($rows);
+        }
+
+        $nextCursor = null;
+        if (!empty($rows)) {
+            $lastItem = end($rows);
+            $nextCursor = $hasMore ? $lastItem['created_at'] : null;
+        }
+
+        // Reverse so chronological for chat stream
+        $messages = array_reverse($rows);
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $messages = $this->enrichMessages($messages, $staffId);
+
+        // Update read pointer when loading latest page
+        if (!$cursor && $staffId !== '') {
+            Database::execute("
+                UPDATE channel_members
+                SET last_read_at = NOW()
+                WHERE channel_id = :channel_id AND staff_id = :staff_id
+            ", [
+                'channel_id' => $channelId,
+                'staff_id' => $staffId
+            ]);
+        }
+
+        return [
+            'success' => true,
+            'messages' => $messages,
+            'next_cursor' => $nextCursor,
+            'has_more' => $hasMore
+        ];
+    }
+
+    /**
+     * Sanitize message content: strip null bytes & unsafe control characters while keeping newlines
+     */
+    private function sanitizeContent(string $raw): string
+    {
+        $clean = str_replace("\0", '', $raw);
+        $clean = preg_replace('/[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $clean) ?? $clean;
+        return trim($clean);
+    }
+
+    /**
+     * POST /api/channels/{id}/messages
+     * Post a new message with optional attachments & memo flag
+     */
+    public function store(array $params, array $input, array $currentStaff): array
+    {
+        $channelId = $params['id'];
+        $content = $this->sanitizeContent((string)($input['content'] ?? ''));
+        $isOfficial = !empty($input['is_official_memo']);
+        $memoRef = $this->sanitizeContent((string)($input['memo_reference_no'] ?? ''));
+        $memoPriority = in_array($input['memo_priority'] ?? 'NORMAL', ['NORMAL', 'HIGH', 'URGENT'], true)
+            ? $input['memo_priority']
+            : 'NORMAL';
+        $attachments = is_array($input['attachments'] ?? null) ? $input['attachments'] : [];
+
+        if (empty($content) && empty($attachments)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Message content or attachment is required'];
+        }
+
+        // Verify channel exists and check broadcast write permissions
+        $channel = Database::fetchOne("SELECT id, type, name FROM channels WHERE id = :id", ['id' => $channelId]);
+        if (!$channel) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Channel not found'];
+        }
+
+        if ($channel['type'] === 'CAMPUS_BROADCAST' && !AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+            http_response_code(403);
+            return [
+                'success' => false,
+                'error' => 'Read-Only Channel: Only Deans, Heads of Department, and the Academic Registrar may post to Campus Broadcast channels.'
+            ];
+        }
+
+        // Validate Official Memo posting authority
+        if ($isOfficial) {
+            if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+                http_response_code(403);
+                return [
+                    'success' => false,
+                    'error' => 'Permission Denied: Only Deans, Heads of Department, and Academic Registrars can publish Official University Circulars / Memos.'
+                ];
+            }
+
+            if (empty($memoRef)) {
+                $deptCode = $currentStaff['department_code'] ?? 'ADMIN';
+                $year = date('Y');
+                $randomSeq = str_pad((string)random_int(10, 999), 3, '0', STR_PAD_LEFT);
+                $memoRef = "REF: {$deptCode}/MEMO/{$year}/{$randomSeq}";
+            }
+        } else {
+            $memoRef = null;
+            $memoPriority = 'NORMAL';
+        }
+
+        // Validate attachments before creating the message
+        $validationError = $this->validateAttachments($attachments);
+        if ($validationError !== null) {
+            http_response_code(422);
+            return ['success' => false, 'error' => $validationError];
+        }
+
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $messageType = $isOfficial ? 'OFFICIAL_MEMO' : 'STANDARD';
+
+        // Insert message
+        $sql = "
+            INSERT INTO messages (
+                channel_id, sender_id, recipient_id, content, message_type,
+                is_official_memo, is_pinned, memo_reference_no, memo_priority, created_at
+            ) VALUES (
+                :channel_id, :sender_id, NULL, :content, :message_type,
+                :is_official, :is_pinned, :memo_ref, :memo_priority, NOW()
+            ) RETURNING id, created_at
+        ";
+
+        $msgRow = Database::fetchOne($sql, [
+            'channel_id' => $channelId,
+            'sender_id' => $staffId,
+            'content' => $content,
+            'message_type' => $messageType,
+            'is_official' => $isOfficial ? 'TRUE' : 'FALSE',
+            'is_pinned' => $isOfficial ? 'TRUE' : 'FALSE',
+            'memo_ref' => $memoRef,
+            'memo_priority' => $memoPriority
+        ]);
+
+        $messageId = $msgRow['id'];
+
+        // Update sender's last_read_at
+        Database::execute("
+            UPDATE channel_members
+            SET last_read_at = NOW()
+            WHERE channel_id = :channel_id AND staff_id = :staff_id
+        ", [
+            'channel_id' => $channelId,
+            'staff_id' => $staffId
+        ]);
+
+        // Handle attachments if provided
+        $savedAttachments = $this->saveAttachments($messageId, $attachments);
+
+        // Fetch full newly created message payload for broadcasting
+        $fullMsg = Database::fetchOne("
+            SELECT 
+                m.*,
+                sp.first_name as sender_first_name,
+                sp.last_name as sender_last_name,
+                sp.designation as sender_designation,
+                sp.avatar_url as sender_avatar_url,
+                sp.payroll_number as sender_payroll_number,
+                d.name as sender_department_name,
+                d.code as sender_department_code,
+                u.role as sender_role
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE m.id = :id
+        ", ['id' => $messageId]);
+
+        $fullMsg['attachments'] = $savedAttachments;
+        $fullMsg['reactions'] = [];
+        $fullMsg['is_mine'] = true;
+
+        // Broadcast real-time event
+        EventBroadcaster::broadcastMessage($fullMsg);
+
+        return [
+            'success' => true,
+            'message' => $fullMsg
+        ];
+    }
+
+    /**
+     * GET /api/direct-messages/{staffId}?cursor=...&limit=40
+     * Retrieve DM thread between current staff and recipient (cursor-paginated)
+     */
+    public function directMessages(array $params, array $input, array $currentStaff): array
+    {
+        $recipientStaffId = $params['staffId'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $limit = min((int)($_GET['limit'] ?? 40), 100);
+        $cursor = $_GET['cursor'] ?? null;
+
+        // Verify recipient exists
+        $recipient = Database::fetchOne("
+            SELECT 
+                sp.*,
+                d.name as department_name,
+                d.code as department_code,
+                u.role as user_role
+            FROM staff_profiles sp
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE sp.id = :id
+        ", ['id' => $recipientStaffId]);
+
+        if (!$recipient) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Recipient staff profile not found'];
+        }
+
+        $cursorWhere = '';
+        if ($cursor) {
+            $cursorWhere = ' AND m.created_at < :cursor';
+        }
+
+        $sql = "
+            SELECT 
+                m.*,
+                sp.first_name as sender_first_name,
+                sp.last_name as sender_last_name,
+                sp.designation as sender_designation,
+                sp.avatar_url as sender_avatar_url,
+                sp.payroll_number as sender_payroll_number,
+                d.name as sender_department_name,
+                d.code as sender_department_code,
+                u.role as sender_role
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE (
+                (m.sender_id = :s1 AND m.recipient_id = :r1)
+                OR (m.sender_id = :r2 AND m.recipient_id = :s2)
+            )
+            {$cursorWhere}
+            ORDER BY m.created_at DESC
+            LIMIT :limit
+        ";
+
+        $stmt = Database::getConnection()->prepare($sql);
+        $stmt->bindValue(':s1', $currentStaffId);
+        $stmt->bindValue(':r1', $recipientStaffId);
+        $stmt->bindValue(':r2', $recipientStaffId);
+        $stmt->bindValue(':s2', $currentStaffId);
+        if ($cursor) {
+            $stmt->bindValue(':cursor', $cursor);
+        }
+        $stmt->bindValue(':limit', $limit + 1, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+
+        $hasMore = count($rows) > $limit;
+        if ($hasMore) {
+            array_pop($rows);
+        }
+
+        $nextCursor = null;
+        if (!empty($rows)) {
+            $lastItem = end($rows);
+            $nextCursor = $hasMore ? $lastItem['created_at'] : null;
+        }
+
+        $messages = array_reverse($rows);
+        $messages = $this->enrichMessages($messages, $currentStaffId);
+
+        // Mark incoming unread DMs from this colleague as read
+        if (!$cursor) {
+            Database::execute("
+                UPDATE messages
+                SET is_read = TRUE
+                WHERE channel_id IS NULL
+                  AND sender_id = :sender_id
+                  AND recipient_id = :recipient_id
+                  AND is_read = FALSE
+            ", [
+                'sender_id' => $recipientStaffId,
+                'recipient_id' => $currentStaffId
+            ]);
+        }
+
+        return [
+            'success' => true,
+            'recipient' => $recipient,
+            'messages' => $messages,
+            'next_cursor' => $nextCursor,
+            'has_more' => $hasMore
+        ];
+    }
+
+    /**
+     * POST /api/direct-messages/{staffId}/read
+     */
+    public function markDirectMessagesRead(array $params, array $input, array $currentStaff): array
+    {
+        $senderStaffId = $params['staffId'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        Database::execute("
+            UPDATE messages
+            SET is_read = TRUE
+            WHERE channel_id IS NULL
+              AND sender_id = :sender_id
+              AND recipient_id = :recipient_id
+              AND is_read = FALSE
+        ", [
+            'sender_id' => $senderStaffId,
+            'recipient_id' => $currentStaffId
+        ]);
+
+        return ['success' => true];
+    }
+
+    /**
+     * POST /api/direct-messages/{staffId}
+     * Send DM
+     */
+    public function sendDirectMessage(array $params, array $input, array $currentStaff): array
+    {
+        $recipientStaffId = $params['staffId'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $content = $this->sanitizeContent((string)($input['content'] ?? ''));
+        $attachments = is_array($input['attachments'] ?? null) ? $input['attachments'] : [];
+
+        if (empty($content) && empty($attachments)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Message content or attachment is required'];
+        }
+
+        $validationError = $this->validateAttachments($attachments);
+        if ($validationError !== null) {
+            http_response_code(422);
+            return ['success' => false, 'error' => $validationError];
+        }
+
+        $sql = "
+            INSERT INTO messages (
+                channel_id, sender_id, recipient_id, content, message_type,
+                is_official_memo, is_pinned, is_read, created_at
+            ) VALUES (
+                NULL, :sender_id, :recipient_id, :content, 'STANDARD',
+                FALSE, FALSE, FALSE, NOW()
+            ) RETURNING id, created_at
+        ";
+
+        $msgRow = Database::fetchOne($sql, [
+            'sender_id' => $currentStaffId,
+            'recipient_id' => $recipientStaffId,
+            'content' => $content
+        ]);
+
+        $messageId = $msgRow['id'];
+        $savedAttachments = $this->saveAttachments($messageId, $attachments);
+
+        $fullMsg = Database::fetchOne("
+            SELECT 
+                m.*,
+                sp.first_name as sender_first_name,
+                sp.last_name as sender_last_name,
+                sp.designation as sender_designation,
+                sp.avatar_url as sender_avatar_url,
+                sp.payroll_number as sender_payroll_number,
+                d.name as sender_department_name,
+                d.code as sender_department_code,
+                u.role as sender_role
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE m.id = :id
+        ", ['id' => $messageId]);
+
+        $fullMsg['attachments'] = $savedAttachments;
+        $fullMsg['reactions'] = [];
+        $fullMsg['is_mine'] = true;
+
+        EventBroadcaster::broadcastMessage($fullMsg);
+
+        return [
+            'success' => true,
+            'message' => $fullMsg
+        ];
+    }
+
+    /**
+     * POST /api/messages/{id}/pin
+     * Toggle pinned status
+     */
+    public function togglePin(array $params, array $input, array $currentStaff): array
+    {
+        $messageId = $params['id'];
+
+        $msg = Database::fetchOne("SELECT * FROM messages WHERE id = :id", ['id' => $messageId]);
+        if (!$msg) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Message not found'];
+        }
+
+        $newPinned = !$msg['is_pinned'];
+
+        Database::execute("
+            UPDATE messages SET is_pinned = :pinned, updated_at = NOW() WHERE id = :id
+        ", [
+            'pinned' => $newPinned ? 'TRUE' : 'FALSE',
+            'id' => $messageId
+        ]);
+
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        $pinData = [
+            'message_id' => $messageId,
+            'channel_id' => $msg['channel_id'],
+            'is_pinned' => $newPinned,
+            'pinned_by' => $currentStaffId
+        ];
+
+        EventBroadcaster::broadcastPinToggle($pinData);
+
+        return [
+            'success' => true,
+            'is_pinned' => $newPinned,
+            'message' => $newPinned ? 'Message pinned to channel notices' : 'Message unpinned'
+        ];
+    }
+
+    /**
+     * POST /api/messages/{id}/reactions
+     * Toggle emoji reaction
+     */
+    public function toggleReaction(array $params, array $input, array $currentStaff): array
+    {
+        $messageId = $params['id'];
+        $emoji = trim($input['emoji'] ?? '👍');
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        if (empty($emoji)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Emoji is required'];
+        }
+
+        // Check if existing
+        $existing = Database::fetchOne("
+            SELECT id FROM message_reactions 
+            WHERE message_id = :msg_id AND staff_id = :staff_id AND emoji = :emoji
+        ", [
+            'msg_id' => $messageId,
+            'staff_id' => $currentStaffId,
+            'emoji' => $emoji
+        ]);
+
+        $action = '';
+        if ($existing) {
+            Database::execute("DELETE FROM message_reactions WHERE id = :id", ['id' => $existing['id']]);
+            $action = 'removed';
+        } else {
+            Database::execute("
+                INSERT INTO message_reactions (message_id, staff_id, emoji)
+                VALUES (:msg_id, :staff_id, :emoji)
+            ", [
+                'msg_id' => $messageId,
+                'staff_id' => $currentStaffId,
+                'emoji' => $emoji
+            ]);
+            $action = 'added';
+        }
+
+        // Return updated reaction summary for this message
+        $reactions = Database::fetchAll("
+            SELECT 
+                mr.emoji,
+                COUNT(*) as count,
+                bool_or(mr.staff_id = :staff_id) as user_reacted,
+                string_agg(sp.first_name || ' ' || sp.last_name, ', ') as reactor_names
+            FROM message_reactions mr
+            JOIN staff_profiles sp ON sp.id = mr.staff_id
+            WHERE mr.message_id = :msg_id
+            GROUP BY mr.emoji
+        ", [
+            'staff_id' => $currentStaffId,
+            'msg_id' => $messageId
+        ]);
+
+        $payload = [
+            'message_id' => $messageId,
+            'action' => $action,
+            'reactions' => array_map(function ($r) {
+                return [
+                    'emoji' => $r['emoji'],
+                    'count' => (int)$r['count'],
+                    'user_reacted' => (bool)$r['user_reacted'],
+                    'reactors' => $r['reactor_names']
+                ];
+            }, $reactions)
+        ];
+
+        EventBroadcaster::broadcastReaction($payload);
+
+        return [
+            'success' => true,
+            'data' => $payload
+        ];
+    }
+
+    private const MAX_ATTACHMENT_BYTES = 10485760; // 10 MB
+    private const ALLOWED_EXTENSIONS = [
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+        'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp'
+    ];
+
+    /**
+     * Validate uploaded attachments against allowlisted extensions and size limits
+     */
+    private function validateAttachments(array $attachments): ?string
+    {
+        if (count($attachments) > 5) {
+            return 'A maximum of 5 files can be attached per message.';
+        }
+
+        foreach ($attachments as $att) {
+            $fileName = basename((string)($att['file_name'] ?? ''));
+            if ($fileName === '') {
+                return 'Attachment file name is missing.';
+            }
+
+            $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+            if (!in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
+                return "Unsupported file type '.{$ext}'. Allowed formats: " . implode(', ', self::ALLOWED_EXTENSIONS) . '.';
+            }
+
+            if (!empty($att['base64_data'])) {
+                $decoded = base64_decode((string)$att['base64_data'], true);
+                if ($decoded === false) {
+                    return "Invalid encoded file payload for '{$fileName}'.";
+                }
+                if (strlen($decoded) > self::MAX_ATTACHMENT_BYTES) {
+                    return "File '{$fileName}' exceeds the 10 MB upload limit.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * File upload helper
+     */
+    private function saveAttachments(string $messageId, array $attachments): array
+    {
+        $saved = [];
+        $appConfig = require __DIR__ . '/../../config/app.php';
+        $uploadDir = $appConfig['upload_dir'];
+
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+
+        foreach ($attachments as $att) {
+            $fileName = basename((string)($att['file_name'] ?? 'document.pdf'));
+            $fileUrl = (string)($att['file_url'] ?? '');
+            $fileSize = (int)($att['file_size'] ?? 1024);
+            $mimeType = (string)($att['mime_type'] ?? 'application/octet-stream');
+
+            // Support base64 data upload if provided
+            if (!empty($att['base64_data'])) {
+                $raw = base64_decode((string)$att['base64_data'], true);
+                if ($raw === false) {
+                    continue;
+                }
+                $cleanName = preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $fileName);
+                $uniqueName = time() . '_' . substr(bin2hex(random_bytes(4)), 0, 8) . '_' . $cleanName;
+                $targetPath = $uploadDir . '/' . $uniqueName;
+                file_put_contents($targetPath, $raw);
+                $fileUrl = '/uploads/' . $uniqueName;
+                $fileSize = strlen($raw);
+            }
+
+            if (empty($fileUrl)) {
+                $fileUrl = '/uploads/' . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $fileName);
+            }
+
+            $attId = Database::insertAndReturnId("
+                INSERT INTO message_attachments (message_id, file_name, file_url, file_size, mime_type)
+                VALUES (:msg_id, :name, :url, :size, :mime)
+                RETURNING id
+            ", [
+                'msg_id' => $messageId,
+                'name' => $fileName,
+                'url' => $fileUrl,
+                'size' => $fileSize,
+                'mime' => $mimeType
+            ]);
+
+            $saved[] = [
+                'id' => $attId,
+                'message_id' => $messageId,
+                'file_name' => $fileName,
+                'file_url' => $fileUrl,
+                'file_size' => $fileSize,
+                'mime_type' => $mimeType
+            ];
+        }
+
+        return $saved;
+    }
+}

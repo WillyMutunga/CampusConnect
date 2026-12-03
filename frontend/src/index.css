@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Custom modern scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
+}
+
+/* Official Academic Memo styling */
+.memo-seal-pattern {
+  background-color: #fffdfa;
+  background-image: radial-gradient(#e2b342 0.75px, transparent 0.75px), radial-gradient(#e2b342 0.75px, #fffdfa 0.75px);
+  background-size: 30px 30px;
+  background-position: 0 0, 15px 15px;
+}

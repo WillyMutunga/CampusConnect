@@ -1,0 +1,592 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useAuth } from './context/AuthContext';
+import { apiClient, RealtimeStream } from './api';
+import Sidebar from './components/Sidebar';
+import MessageStream from './components/MessageStream';
+import MessageComposer from './components/MessageComposer';
+import RightPanel from './components/RightPanel';
+import VisitorCheckInModal from './components/VisitorCheckInModal';
+import PinnedMemosModal from './components/PinnedMemosModal';
+import CreateChannelModal from './components/CreateChannelModal';
+import DirectoryModal from './components/DirectoryModal';
+import LoginModal from './components/LoginModal';
+import { ShieldAlert, Bell, X } from 'lucide-react';
+
+const INITIAL_CHANNELS = [
+  {
+    id: '44444444-4444-4444-8444-444444444401',
+    name: 'Senate & Executive Circulars',
+    code: 'senate-circulars',
+    description: 'Official high-priority circulars, policy notifications, and senate resolutions for all university staff.',
+    type: 'CAMPUS_BROADCAST',
+    department_id: null,
+    member_count: 6,
+    pinned_count: 1,
+    unread_count: 0,
+    is_member: true,
+    can_post: true
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444402',
+    name: 'Campus General Broadcast',
+    code: 'campus-general',
+    description: 'All-staff announcements regarding campus facilities, public holidays, town hall briefings, and events.',
+    type: 'CAMPUS_BROADCAST',
+    department_id: null,
+    member_count: 6,
+    pinned_count: 0,
+    unread_count: 0,
+    is_member: true,
+    can_post: true
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444403',
+    name: 'Computer Science Faculty',
+    code: 'comp-sci-faculty',
+    description: 'Academic staff discussions, lab resources, timetable coordination, and project advising.',
+    type: 'DEPT_PUBLIC',
+    department_id: '11111111-1111-4111-8111-111111111101',
+    member_count: 4,
+    pinned_count: 1,
+    unread_count: 0,
+    is_member: true,
+    can_post: true
+  }
+];
+
+export default function App() {
+  const { staff, token, permissions, signedOut } = useAuth();
+
+  // Theme state (default: crisp Academic Light mode)
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('campus_theme') === 'dark');
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('campus_theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  // Workspace state
+  const [channels, setChannels] = useState(INITIAL_CHANNELS);
+  const [staffDirectory, setStaffDirectory] = useState([]);
+  const [activeTarget, setActiveTarget] = useState({
+    type: 'channel',
+    id: INITIAL_CHANNELS[0].id,
+    data: INITIAL_CHANNELS[0]
+  });
+  const [messages, setMessages] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [channelMembers, setChannelMembers] = useState([]);
+  const [gateAlerts, setGateAlerts] = useState([]);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
+  const [filesRefreshKey, setFilesRefreshKey] = useState(0);
+
+  // Modals state
+  const [isGateModalOpen, setIsGateModalOpen] = useState(false);
+  const [isPinnedDrawerOpen, setIsPinnedDrawerOpen] = useState(false);
+  const [isCreateChannelOpen, setIsCreateChannelOpen] = useState(false);
+  const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
+
+  // Live toast notification
+  const [activeToast, setActiveToast] = useState(null);
+
+  const activeTargetRef = useRef(activeTarget);
+  useEffect(() => {
+    activeTargetRef.current = activeTarget;
+  }, [activeTarget]);
+
+  // 1. Load Channels, Directory & Gate Alerts whenever token / persona changes
+  const loadInitialData = useCallback(async () => {
+    if (!token) return;
+
+    try {
+      const [chanRes, staffRes, gateRes] = await Promise.allSettled([
+        apiClient.get('/channels'),
+        apiClient.get('/staff'),
+        apiClient.get('/gate-alerts')
+      ]);
+
+      if (chanRes.status === 'fulfilled' && chanRes.value.data?.success) {
+        const fetchedChannels = chanRes.value.data.channels || [];
+        setChannels(fetchedChannels);
+
+        // Keep activeTarget channel data fresh with latest permissions (e.g. can_post after switching persona)
+        const cur = activeTargetRef.current;
+        if (cur?.type === 'channel') {
+          const match = fetchedChannels.find((c) => c.id === cur.id);
+          if (match) {
+            setActiveTarget({ type: 'channel', id: match.id, data: match });
+          } else if (fetchedChannels.length > 0) {
+            const def = fetchedChannels.find((c) => c.code === 'senate-circulars') || fetchedChannels[0];
+            setActiveTarget({ type: 'channel', id: def.id, data: def });
+          }
+        }
+      }
+
+      if (staffRes.status === 'fulfilled' && staffRes.value.data?.success) {
+        setStaffDirectory(staffRes.value.data.staff || []);
+      }
+
+      if (gateRes.status === 'fulfilled' && gateRes.value.data?.success) {
+        setGateAlerts(gateRes.value.data.alerts || []);
+      }
+    } catch (err) {
+      console.warn('Workspace sync warning:', err.message);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadInitialData();
+  }, [loadInitialData]);
+
+  // 2. Load Messages for Active Target (Channel or DM)
+  const loadMessages = useCallback(async (target) => {
+    if (!target?.id || !token) return;
+
+    try {
+      if (target.type === 'channel') {
+        const [msgRes, chanDetail] = await Promise.allSettled([
+          apiClient.get(`/channels/${target.id}/messages?limit=30`),
+          apiClient.get(`/channels/${target.id}`)
+        ]);
+
+        if (msgRes.status === 'fulfilled' && msgRes.value.data?.success) {
+          setMessages(msgRes.value.data.messages || []);
+          setNextCursor(msgRes.value.data.next_cursor || null);
+          setHasMore(Boolean(msgRes.value.data.has_more));
+        }
+        if (chanDetail.status === 'fulfilled' && chanDetail.value.data?.success) {
+          setChannelMembers(chanDetail.value.data.members || []);
+        }
+
+        // Clear unread count badge locally for this channel
+        setChannels((prev) =>
+          prev.map((c) => (c.id === target.id ? { ...c, unread_count: 0 } : c))
+        );
+      } else {
+        const dmRes = await apiClient.get(`/direct-messages/${target.id}?limit=30`);
+        if (dmRes.data?.success) {
+          setMessages(dmRes.data.messages || []);
+          setNextCursor(dmRes.data.next_cursor || null);
+          setHasMore(Boolean(dmRes.data.has_more));
+        }
+
+        // Clear unread DM badge locally for this colleague
+        setStaffDirectory((prev) =>
+          prev.map((s) => (s.id === target.id ? { ...s, unread_dm_count: 0 } : s))
+        );
+      }
+    } catch (err) {
+      console.warn('Conversation load warning:', err.message);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (activeTarget?.id && token) {
+      loadMessages(activeTarget);
+    }
+  }, [activeTarget?.id, activeTarget?.type, token, loadMessages]);
+
+  // Cursor pagination: load older messages
+  const handleLoadMore = async () => {
+    if (!hasMore || !nextCursor || loadingMore || !activeTarget?.id) return;
+    setLoadingMore(true);
+    try {
+      const endpoint =
+        activeTarget.type === 'channel'
+          ? `/channels/${activeTarget.id}/messages?limit=30&cursor=${encodeURIComponent(nextCursor)}`
+          : `/direct-messages/${activeTarget.id}?limit=30&cursor=${encodeURIComponent(nextCursor)}`;
+
+      const res = await apiClient.get(endpoint);
+      if (res.data?.success) {
+        const older = res.data.messages || [];
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+        setNextCursor(res.data.next_cursor || null);
+        setHasMore(Boolean(res.data.has_more));
+      }
+    } catch (err) {
+      console.error('Failed to load earlier messages:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // 3. Real-Time Broadcast Stream
+  useEffect(() => {
+    if (!token) return;
+
+    const stream = new RealtimeStream(
+      token,
+      (eventName, data) => {
+        const curTarget = activeTargetRef.current;
+
+        if (eventName === 'message.created') {
+          const isForActiveChannel = curTarget?.type === 'channel' && data.channel_id === curTarget.id;
+          const isForActiveDM =
+            curTarget?.type === 'dm' &&
+            !data.channel_id &&
+            ((data.sender_id === curTarget.id && data.recipient_id === staff?.id) ||
+              (data.sender_id === staff?.id && data.recipient_id === curTarget.id));
+
+          if (isForActiveChannel || isForActiveDM) {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === data.id)) return prev;
+              return [...prev, data];
+            });
+            if (isForActiveChannel && data.attachments?.length > 0) {
+              setFilesRefreshKey((k) => k + 1);
+            }
+          } else if (data.channel_id && data.sender_id !== staff?.id) {
+            // Increment unread badge on background channel
+            setChannels((prev) =>
+              prev.map((c) => (c.id === data.channel_id ? { ...c, unread_count: (c.unread_count || 0) + 1 } : c))
+            );
+          } else if (!data.channel_id && data.recipient_id === staff?.id && data.sender_id !== staff?.id) {
+            // Increment unread DM badge
+            setStaffDirectory((prev) =>
+              prev.map((s) => (s.id === data.sender_id ? { ...s, unread_dm_count: (s.unread_dm_count || 0) + 1 } : s))
+            );
+          }
+
+          if (data.is_official_memo && data.memo_priority === 'URGENT' && data.sender_id !== staff?.id) {
+            setActiveToast({
+              title: `URGENT SENATE MEMO: ${data.memo_reference_no}`,
+              message: data.content.slice(0, 120) + (data.content.length > 120 ? '...' : ''),
+              type: 'memo'
+            });
+          }
+        }
+
+        if (eventName === 'message.reaction') {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === data.message_id ? { ...m, reactions: data.reactions } : m))
+          );
+        }
+
+        if (eventName === 'message.pinned') {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === data.message_id ? { ...m, is_pinned: data.is_pinned } : m))
+          );
+        }
+
+        if (eventName === 'staff.status_updated') {
+          setStaffDirectory((prev) =>
+            prev.map((s) => (s.id === data.staff_id ? { ...s, status: data.status } : s))
+          );
+          if (curTarget?.type === 'dm' && curTarget.id === data.staff_id) {
+            setActiveTarget((prev) => ({ ...prev, data: { ...prev.data, status: data.status } }));
+          }
+        }
+
+        if (eventName === 'gate.visitor_alert') {
+          setGateAlerts((prev) => {
+            if (prev.some((a) => a.id === data.id)) return prev;
+            return [data, ...prev];
+          });
+          if (data.host_staff_id === staff?.id) {
+            setActiveToast({
+              title: `Gate Desk: Visitor ${data.visitor_name}`,
+              message: `Checked in at Main Gatehouse for ${data.host_office_room || 'your office'}. Badge #${data.badge_number}`,
+              type: 'visitor'
+            });
+          }
+        }
+
+        if (eventName === 'gate.visitor_checkout') {
+          setGateAlerts((prev) =>
+            prev.map((a) => (a.id === data.id ? { ...a, ...data, status: 'CHECKED_OUT' } : a))
+          );
+        }
+
+        if (eventName === 'channel.members_updated') {
+          loadInitialData();
+          if (curTarget?.type === 'channel' && curTarget.id === data.channel_id) {
+            apiClient.get(`/channels/${data.channel_id}`)
+              .then((res) => {
+                if (res.data?.success) setChannelMembers(res.data.members || []);
+              })
+              .catch(() => {});
+          }
+        }
+      },
+      () => {}
+    );
+
+    return () => stream.disconnect();
+  }, [token, staff?.id, loadInitialData]);
+
+  // Handlers
+  const handleSendMessage = async (payload) => {
+    if (!activeTarget) return;
+
+    try {
+      if (activeTarget.type === 'channel') {
+        const res = await apiClient.post(`/channels/${activeTarget.id}/messages`, payload);
+        if (res.data?.success) {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === res.data.message.id)) return prev;
+            return [...prev, res.data.message];
+          });
+          if (payload.attachments?.length > 0) {
+            setFilesRefreshKey((k) => k + 1);
+          }
+        }
+      } else {
+        const res = await apiClient.post(`/direct-messages/${activeTarget.id}`, payload);
+        if (res.data?.success) {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === res.data.message.id)) return prev;
+            return [...prev, res.data.message];
+          });
+        }
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to send message');
+    }
+  };
+
+  const handleTogglePin = async (messageId) => {
+    try {
+      const res = await apiClient.post(`/messages/${messageId}/pin`);
+      if (res.data?.success) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, is_pinned: res.data.is_pinned } : m))
+        );
+      }
+    } catch (err) {
+      console.error('Failed to toggle pin', err);
+    }
+  };
+
+  const handleToggleReaction = async (messageId, emoji) => {
+    try {
+      const res = await apiClient.post(`/messages/${messageId}/reactions`, { emoji });
+      if (res.data?.success) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, reactions: res.data.data.reactions } : m))
+        );
+      }
+    } catch (err) {
+      console.error('Failed to toggle reaction', err);
+    }
+  };
+
+  const handleJoinChannel = async (channelId) => {
+    try {
+      const res = await apiClient.post(`/channels/${channelId}/join`);
+      if (res.data?.success) {
+        await loadInitialData();
+        if (activeTarget?.id === channelId) {
+          loadMessages(activeTarget);
+        }
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Unable to join channel');
+    }
+  };
+
+  const handleLeaveChannel = async (channelId) => {
+    try {
+      const res = await apiClient.post(`/channels/${channelId}/leave`);
+      if (res.data?.success) {
+        await loadInitialData();
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Unable to leave channel');
+    }
+  };
+
+  const handleAddChannelMembers = async (channelId, staffIds) => {
+    try {
+      const res = await apiClient.post(`/channels/${channelId}/members`, { staff_ids: staffIds });
+      if (res.data?.success) {
+        setChannelMembers(res.data.members || []);
+        await loadInitialData();
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Unable to add members to channel');
+    }
+  };
+
+  const handleRemoveChannelMember = async (channelId, targetStaffId) => {
+    try {
+      const res = await apiClient.delete(`/channels/${channelId}/members/${targetStaffId}`);
+      if (res.data?.success) {
+        setChannelMembers((prev) => prev.filter((m) => m.id !== targetStaffId));
+        await loadInitialData();
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Unable to remove member from channel');
+    }
+  };
+
+  const handleChannelCreated = async (newChannelId) => {
+    try {
+      const res = await apiClient.get('/channels');
+      if (res.data?.success) {
+        const fetched = res.data.channels || [];
+        setChannels(fetched);
+        const created = fetched.find((c) => c.id === newChannelId);
+        if (created) {
+          setActiveTarget({ type: 'channel', id: created.id, data: created });
+        }
+      }
+    } catch {
+      loadInitialData();
+    }
+  };
+
+  const handleCheckoutVisitor = async (alertId) => {
+    try {
+      const res = await apiClient.post(`/gate-alerts/${alertId}/checkout`);
+      if (res.data?.success) {
+        setGateAlerts((prev) =>
+          prev.map((a) => (a.id === alertId ? { ...a, status: 'CHECKED_OUT', departure_time: new Date().toISOString() } : a))
+        );
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to record visitor checkout');
+    }
+  };
+
+  const handleSelectStaffForDM = (member) => {
+    const fullRecord = staffDirectory.find((s) => s.id === member.id) || member;
+    setActiveTarget({ type: 'dm', id: fullRecord.id, data: fullRecord });
+  };
+
+  const currentPinnedCount = messages.filter((m) => m.is_pinned).length;
+  const isChannel = activeTarget?.type === 'channel';
+  const isBroadcastReadOnly =
+    isChannel &&
+    activeTarget?.data?.type === 'CAMPUS_BROADCAST' &&
+    !permissions?.can_post_official_memo;
+
+  return (
+    <div className="flex h-screen w-screen bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans">
+      
+      {/* Real-time Toast Banner for Gate Visitors & Urgent Memos */}
+      {activeToast && (
+        <div className="fixed top-4 right-4 z-50 max-w-sm p-4 rounded-xl bg-white dark:bg-slate-900 border-2 border-amber-500 shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start space-x-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center flex-shrink-0 mt-0.5">
+                {activeToast.type === 'visitor' ? <ShieldAlert className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">{activeToast.title}</h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-snug">{activeToast.message}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveToast(null)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pane 1: Left Navigation & Multi-Tier Channel Sidebar */}
+      <Sidebar
+        channels={channels}
+        staffDirectory={staffDirectory}
+        activeTarget={activeTarget}
+        onSelectTarget={setActiveTarget}
+        onOpenCreateChannel={() => setIsCreateChannelOpen(true)}
+        onOpenGateModal={() => setIsGateModalOpen(true)}
+        onOpenDirectory={() => setIsDirectoryOpen(true)}
+        gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+      />
+
+      {/* Pane 2: Central Discussion & Message Stream */}
+      <main className="flex-1 flex flex-col h-full bg-white dark:bg-slate-900 overflow-hidden min-w-0">
+        <MessageStream
+          target={activeTarget}
+          messages={messages}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          onLoadMore={handleLoadMore}
+          onTogglePin={handleTogglePin}
+          onToggleReaction={handleToggleReaction}
+          onOpenPinnedDrawer={() => setIsPinnedDrawerOpen(true)}
+          pinnedCount={currentPinnedCount}
+          isRightPanelOpen={isRightPanelOpen}
+          onToggleRightPanel={() => setIsRightPanelOpen((o) => !o)}
+          onJoinChannel={handleJoinChannel}
+          onLeaveChannel={handleLeaveChannel}
+        />
+
+        <MessageComposer
+          onSendMessage={handleSendMessage}
+          channelType={activeTarget?.data?.type}
+          isChannel={isChannel}
+          readOnly={isBroadcastReadOnly}
+          disabled={!token}
+        />
+      </main>
+
+      {/* Pane 3: Right Context & Directory Panel (Collapsible) */}
+      {isRightPanelOpen && (
+        <RightPanel
+          target={activeTarget}
+          gateAlerts={gateAlerts}
+          onOpenGateModal={() => setIsGateModalOpen(true)}
+          onCheckoutVisitor={handleCheckoutVisitor}
+          onSelectStaff={handleSelectStaffForDM}
+          onAddChannelMembers={handleAddChannelMembers}
+          onRemoveChannelMember={handleRemoveChannelMember}
+          staffDirectory={staffDirectory}
+          channelMembers={channelMembers}
+          filesRefreshKey={filesRefreshKey}
+        />
+      )}
+
+      {/* Modals */}
+      <VisitorCheckInModal
+        isOpen={isGateModalOpen}
+        onClose={() => setIsGateModalOpen(false)}
+        staffList={staffDirectory}
+        onSuccess={(newAlert) => {
+          setGateAlerts((prev) => {
+            if (prev.some((a) => a.id === newAlert.id)) return prev;
+            return [newAlert, ...prev];
+          });
+        }}
+      />
+
+      <PinnedMemosModal
+        isOpen={isPinnedDrawerOpen}
+        onClose={() => setIsPinnedDrawerOpen(false)}
+        channelId={activeTarget?.id}
+        channelName={activeTarget?.data?.name || ''}
+      />
+
+      <CreateChannelModal
+        isOpen={isCreateChannelOpen}
+        onClose={() => setIsCreateChannelOpen(false)}
+        onSuccess={handleChannelCreated}
+        staffList={staffDirectory}
+      />
+
+      <DirectoryModal
+        isOpen={isDirectoryOpen}
+        onClose={() => setIsDirectoryOpen(false)}
+        onStartDM={handleSelectStaffForDM}
+      />
+
+      <LoginModal
+        isOpen={signedOut}
+        onClose={() => {}}
+      />
+
+    </div>
+  );
+}
