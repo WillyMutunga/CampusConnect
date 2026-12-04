@@ -3,12 +3,22 @@
 -- Production PostgreSQL 15+ Schema
 -- ============================================================================
 
--- gen_random_uuid() is built into PostgreSQL 13+; optionally enable extensions if permitted
+-- Use core gen_random_uuid() on PostgreSQL 13+; define pure-SQL UUIDv4 fallback on older versions without pgcrypto
 DO $$
 BEGIN
-    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'gen_random_uuid') THEN
+        CREATE OR REPLACE FUNCTION gen_random_uuid() RETURNS uuid AS $func$
+            SELECT (
+                substr(h, 1, 8) || '-' ||
+                substr(h, 9, 4) || '-4' ||
+                substr(h, 14, 3) || '-' ||
+                substr('89ab', (floor(random() * 4)::int + 1), 1) ||
+                substr(h, 18, 3) || '-' ||
+                substr(h, 21, 12)
+            )::uuid
+            FROM (SELECT md5(random()::text || clock_timestamp()::text || random()::text) AS h) s;
+        $func$ LANGUAGE SQL;
+    END IF;
 END $$;
 
 -- Drop existing tables in reverse dependency order if rebuilding
