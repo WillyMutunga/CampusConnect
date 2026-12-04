@@ -134,6 +134,7 @@ class AuthController
             FROM staff_profiles sp
             JOIN users u ON u.id = sp.user_id
             LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE sp.payroll_number IN ('PAY-1000', 'PAY-1001', 'PAY-1002', 'PAY-1003', 'PAY-1004', 'PAY-9001')
             ORDER BY 
                 CASE u.role 
                     WHEN 'DEAN' THEN 1

@@ -9,6 +9,7 @@ import VisitorCheckInModal from './components/VisitorCheckInModal';
 import PinnedMemosModal from './components/PinnedMemosModal';
 import CreateChannelModal from './components/CreateChannelModal';
 import DirectoryModal from './components/DirectoryModal';
+import AddStaffModal from './components/AddStaffModal';
 import LoginModal from './components/LoginModal';
 import { ShieldAlert, Bell, X } from 'lucide-react';
 
@@ -87,6 +88,7 @@ export default function App() {
   const [isPinnedDrawerOpen, setIsPinnedDrawerOpen] = useState(false);
   const [isCreateChannelOpen, setIsCreateChannelOpen] = useState(false);
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
+  const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
 
   // Live toast notification
   const [activeToast, setActiveToast] = useState(null);
@@ -313,6 +315,13 @@ export default function App() {
               .catch(() => {});
           }
         }
+
+        if (eventName === 'staff.created') {
+          setStaffDirectory((prev) => {
+            if (prev.some((s) => s.id === data.id)) return prev;
+            return [...prev, data];
+          });
+        }
       },
       () => {}
     );
@@ -501,6 +510,7 @@ export default function App() {
         onOpenCreateChannel={() => setIsCreateChannelOpen(true)}
         onOpenGateModal={() => setIsGateModalOpen(true)}
         onOpenDirectory={() => setIsDirectoryOpen(true)}
+        onOpenAddStaff={() => setIsAddStaffOpen(true)}
         gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
         darkMode={darkMode}
         onToggleTheme={() => setDarkMode((d) => !d)}
@@ -579,6 +589,20 @@ export default function App() {
       <DirectoryModal
         isOpen={isDirectoryOpen}
         onClose={() => setIsDirectoryOpen(false)}
+        onStartDM={handleSelectStaffForDM}
+      />
+
+      <AddStaffModal
+        isOpen={isAddStaffOpen}
+        onClose={() => setIsAddStaffOpen(false)}
+        onStaffCreated={(newStaff) => {
+          setStaffDirectory((prev) => {
+            if (prev.some((s) => s.id === newStaff.id)) return prev;
+            return [...prev, newStaff];
+          });
+          loadInitialData();
+        }}
+        onDepartmentCreated={loadInitialData}
         onStartDM={handleSelectStaffForDM}
       />
 

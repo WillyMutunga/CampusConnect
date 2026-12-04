@@ -79,7 +79,9 @@ $router->post('/api/messages/{id}/reactions', [MessageController::class, 'toggle
 // 4. DIRECTORY & PRESENCE
 // ============================================================================
 $router->get('/api/staff', [DirectoryController::class, 'index'], true);
+$router->post('/api/staff', [DirectoryController::class, 'storeStaff'], true);
 $router->get('/api/departments', [DirectoryController::class, 'departments'], true);
+$router->post('/api/departments', [DirectoryController::class, 'storeDepartment'], true);
 $router->post('/api/staff/status', [DirectoryController::class, 'updateStatus'], true);
 
 // ============================================================================

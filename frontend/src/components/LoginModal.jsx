@@ -4,8 +4,8 @@ import { Building2, UserCheck, AlertCircle } from 'lucide-react';
 
 export default function LoginModal({ isOpen, onClose }) {
   const { loginWithPayroll, demoAccounts } = useAuth();
-  const [identifier, setIdentifier] = useState('PAY-1001');
-  const [password, setPassword] = useState('campus123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 

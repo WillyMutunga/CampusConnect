@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace CampusConnect\Controllers;
 
 use CampusConnect\Database;
+use CampusConnect\Auth\AuthMiddleware;
 use CampusConnect\Services\EventBroadcaster;
 use Exception;
+use Throwable;
 
 class DirectoryController
 {
@@ -168,6 +170,249 @@ class DirectoryController
             'success' => true,
             'status' => $status,
             'message' => "Presence status updated to {$status}"
+        ];
+    }
+
+    /**
+     * POST /api/staff
+     * Onboard a new real staff member (Dean, HOD, Registrar, SuperAdmin only)
+     */
+    public function storeStaff(array $params, array $input, array $currentStaff): array
+    {
+        if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+            http_response_code(403);
+            return [
+                'success' => false,
+                'error' => 'Permission Denied: Only Deans, HODs, Registrars, or SuperAdmins can onboard new staff accounts.'
+            ];
+        }
+
+        $firstName = trim((string)($input['first_name'] ?? ''));
+        $lastName = trim((string)($input['last_name'] ?? ''));
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        $payrollNumber = strtoupper(trim((string)($input['payroll_number'] ?? '')));
+        $password = (string)($input['password'] ?? '');
+        $role = strtoupper(trim((string)($input['role'] ?? 'LECTURER')));
+        $departmentId = !empty($input['department_id']) ? trim((string)$input['department_id']) : ($currentStaff['department_id'] ?? null);
+        $designation = trim((string)($input['designation'] ?? 'Lecturer'));
+        $staffType = trim((string)($input['staff_type'] ?? 'Teaching'));
+        $phone = trim((string)($input['phone'] ?? ''));
+        $officeRoom = trim((string)($input['office_room'] ?? ''));
+        $consultationHours = trim((string)($input['consultation_hours'] ?? ''));
+        $teachingUnits = trim((string)($input['teaching_units'] ?? ''));
+
+        $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK'];
+        $validTypes = ['Teaching', 'Non-Teaching', 'Adjunct'];
+
+        if ($firstName === '' || $lastName === '' || $email === '' || $payrollNumber === '' || $password === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'First name, last name, email, payroll number, and password are required.'];
+        }
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Please enter a valid institutional email address.'];
+        }
+
+        if (strlen($password) < 6) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Password must be at least 6 characters long.'];
+        }
+
+        if (!in_array($role, $validRoles, true)) {
+            $role = 'LECTURER';
+        }
+        if (!in_array($staffType, $validTypes, true)) {
+            $staffType = 'Teaching';
+        }
+
+        // Check duplicates
+        $dupEmail = Database::fetchOne("SELECT id FROM users WHERE LOWER(email) = LOWER(:email)", ['email' => $email]);
+        if ($dupEmail) {
+            http_response_code(409);
+            return ['success' => false, 'error' => "A staff account with email '{$email}' already exists."];
+        }
+
+        $dupPayroll = Database::fetchOne("SELECT id FROM staff_profiles WHERE LOWER(payroll_number) = LOWER(:p)", ['p' => $payrollNumber]);
+        if ($dupPayroll) {
+            http_response_code(409);
+            return ['success' => false, 'error' => "Payroll number '{$payrollNumber}' is already assigned to another staff member."];
+        }
+
+        $avatarUrl = trim((string)($input['avatar_url'] ?? ''));
+        if ($avatarUrl === '') {
+            $initials = urlencode("{$firstName} {$lastName}");
+            $avatarUrl = "https://ui-avatars.com/api/?name={$initials}&background=3730a3&color=ffffff&bold=true&size=128";
+        }
+
+        $pdo = Database::getConnection();
+        $pdo->beginTransaction();
+
+        try {
+            $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+
+            $userId = Database::insertAndReturnId("
+                INSERT INTO users (email, password_hash, role)
+                VALUES (:email, :password_hash, :role)
+                RETURNING id
+            ", [
+                'email' => $email,
+                'password_hash' => $passwordHash,
+                'role' => $role
+            ]);
+
+            $staffId = Database::insertAndReturnId("
+                INSERT INTO staff_profiles (
+                    user_id, payroll_number, department_id, first_name, last_name,
+                    designation, staff_type, phone, office_room, consultation_hours,
+                    teaching_units, status, avatar_url, is_active
+                ) VALUES (
+                    :user_id, :payroll_number, :department_id, :first_name, :last_name,
+                    :designation, :staff_type, :phone, :office_room, :consultation_hours,
+                    :teaching_units, 'Online', :avatar_url, TRUE
+                ) RETURNING id
+            ", [
+                'user_id' => $userId,
+                'payroll_number' => $payrollNumber,
+                'department_id' => $departmentId ?: null,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'designation' => $designation !== '' ? $designation : 'Faculty Member',
+                'staff_type' => $staffType,
+                'phone' => $phone !== '' ? $phone : null,
+                'office_room' => $officeRoom !== '' ? $officeRoom : null,
+                'consultation_hours' => $consultationHours !== '' ? $consultationHours : null,
+                'teaching_units' => $teachingUnits !== '' ? $teachingUnits : null,
+                'avatar_url' => $avatarUrl
+            ]);
+
+            // Auto-enroll in all Campus Broadcasts and their Department Public channels
+            $autoChannels = Database::fetchAll("
+                SELECT id FROM channels
+                WHERE is_archived = FALSE
+                  AND (
+                      type = 'CAMPUS_BROADCAST'
+                      OR (type = 'DEPT_PUBLIC' AND (:dept_id::uuid IS NOT NULL AND department_id = :dept_id2::uuid))
+                  )
+            ", [
+                'dept_id' => $departmentId ?: null,
+                'dept_id2' => $departmentId ?: null
+            ]);
+
+            foreach ($autoChannels as $ch) {
+                Database::execute("
+                    INSERT INTO channel_members (channel_id, staff_id, role)
+                    VALUES (:channel_id, :staff_id, 'MEMBER')
+                    ON CONFLICT (channel_id, staff_id) DO NOTHING
+                ", [
+                    'channel_id' => $ch['id'],
+                    'staff_id' => $staffId
+                ]);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $createdStaff = Database::fetchOne("
+            SELECT 
+                sp.*,
+                d.name as department_name,
+                d.code as department_code,
+                u.email,
+                u.role as user_role,
+                0 as unread_dm_count
+            FROM staff_profiles sp
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE sp.id = :id
+        ", ['id' => $staffId]);
+
+        EventBroadcaster::dispatch('staff.created', $createdStaff);
+
+        return [
+            'success' => true,
+            'message' => "{$firstName} {$lastName} ({$payrollNumber}) onboarded successfully.",
+            'staff' => $createdStaff
+        ];
+    }
+
+    /**
+     * POST /api/departments
+     * Create a new academic department (Dean, Registrar, SuperAdmin only)
+     */
+    public function storeDepartment(array $params, array $input, array $currentStaff): array
+    {
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can create departments.'];
+        }
+
+        $name = trim((string)($input['name'] ?? ''));
+        $code = strtoupper(trim((string)($input['code'] ?? '')));
+        $description = trim((string)($input['description'] ?? ''));
+        $createChannel = !isset($input['create_channel']) || (bool)$input['create_channel'];
+
+        if ($name === '' || $code === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Department name and short code (e.g. BUS, MED) are required.'];
+        }
+
+        $dup = Database::fetchOne("SELECT id FROM departments WHERE UPPER(code) = UPPER(:code)", ['code' => $code]);
+        if ($dup) {
+            http_response_code(409);
+            return ['success' => false, 'error' => "Department code '{$code}' already exists."];
+        }
+
+        $deptId = Database::insertAndReturnId("
+            INSERT INTO departments (name, code, description)
+            VALUES (:name, :code, :description)
+            RETURNING id
+        ", [
+            'name' => $name,
+            'code' => $code,
+            'description' => $description !== '' ? $description : null
+        ]);
+
+        if ($createChannel) {
+            $chanCode = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '-', $name));
+            $chanCode = trim($chanCode, '-');
+            $existingChan = Database::fetchOne("SELECT id FROM channels WHERE code = :c", ['c' => $chanCode]);
+            if ($existingChan) {
+                $chanCode .= '-' . strtolower($code);
+            }
+            $chanId = Database::insertAndReturnId("
+                INSERT INTO channels (name, code, description, department_id, type, created_by)
+                VALUES (:name, :code, :desc, :dept_id, 'DEPT_PUBLIC', :created_by)
+                RETURNING id
+            ", [
+                'name' => "{$name} Faculty",
+                'code' => $chanCode,
+                'desc' => $description !== '' ? $description : "Official departmental channel for {$name}",
+                'dept_id' => $deptId,
+                'created_by' => $currentStaff['id']
+            ]);
+
+            Database::execute("
+                INSERT INTO channel_members (channel_id, staff_id, role)
+                VALUES (:cid, :sid, 'ADMIN')
+                ON CONFLICT DO NOTHING
+            ", [
+                'cid' => $chanId,
+                'sid' => $currentStaff['id']
+            ]);
+        }
+
+        $dept = Database::fetchOne("SELECT * FROM departments WHERE id = :id", ['id' => $deptId]);
+
+        return [
+            'success' => true,
+            'message' => "Department '{$name}' ({$code}) created successfully.",
+            'department' => $dept
         ];
     }
 }

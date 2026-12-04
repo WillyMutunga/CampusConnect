@@ -14,6 +14,7 @@ import {
   UserCheck, 
   LogOut, 
   Users,
+  UserPlus,
   Sun,
   Moon,
   Eye
@@ -35,11 +36,12 @@ export default function Sidebar({
   onOpenCreateChannel,
   onOpenGateModal,
   onOpenDirectory,
+  onOpenAddStaff,
   gateAlertCount = 0,
   darkMode = false,
   onToggleTheme
 }) {
-  const { staff, demoAccounts, switchPersona, logout, updateStatus } = useAuth();
+  const { staff, permissions, demoAccounts, switchPersona, logout, updateStatus } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [showPersonaDropdown, setShowPersonaDropdown] = useState(false);
@@ -201,6 +203,15 @@ export default function Sidebar({
                   </div>
                 </button>
               ))}
+              <button
+                onClick={() => {
+                  setShowPersonaDropdown(false);
+                  logout();
+                }}
+                className="w-full mt-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] font-semibold text-indigo-700 dark:text-blue-400 hover:underline py-1"
+              >
+                Sign In with Custom Account...
+              </button>
             </div>
           )}
         </div>
@@ -218,13 +229,24 @@ export default function Sidebar({
             className="w-full bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-8 pr-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600 transition-colors"
           />
         </div>
-        <button
-          onClick={onOpenDirectory}
-          className="w-full flex items-center justify-center space-x-1.5 py-1.5 px-2.5 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-        >
-          <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-          <span>Browse Staff Directory</span>
-        </button>
+        <div className={`grid gap-1.5 ${permissions?.can_post_official_memo ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <button
+            onClick={onOpenDirectory}
+            className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+          >
+            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>Directory</span>
+          </button>
+          {permissions?.can_post_official_memo && (
+            <button
+              onClick={onOpenAddStaff}
+              className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold transition-colors shadow-sm"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Add Staff</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 3. Multi-Tier Channel Streams & Direct Messages */}

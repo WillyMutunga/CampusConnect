@@ -48,13 +48,13 @@ export const AuthProvider = ({ children }) => {
   });
 
   const [demoAccounts, setDemoAccounts] = useState([]);
-  const [signedOut, setSignedOut] = useState(false);
+  const [signedOut, setSignedOut] = useState(() => !isJwtValid(localStorage.getItem('campus_token')));
 
   const loginWithPayroll = useCallback(async (identifier, password) => {
     try {
       const res = await apiClient.post('/auth/login', {
         identifier,
-        password: password || 'campus123'
+        password
       });
 
       if (res.data?.success) {
@@ -77,32 +77,20 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  // Load demo accounts & auto-authenticate default persona if no valid token exists (unless explicitly signed out)
+  // Load demo accounts for quick persona selection on the Login screen
   useEffect(() => {
     let active = true;
-
-    const bootstrap = async () => {
-      try {
-        const res = await apiClient.get('/auth/demo-accounts');
+    apiClient.get('/auth/demo-accounts')
+      .then((res) => {
         if (active && res.data?.success && Array.isArray(res.data.accounts)) {
           setDemoAccounts(res.data.accounts);
         }
-      } catch (err) {
-        console.warn('Demo accounts fetch warning:', err.message);
-      }
-
-      const currentSaved = localStorage.getItem('campus_token');
-      if (!isJwtValid(currentSaved) && !signedOut) {
-        localStorage.removeItem('campus_token');
-        await loginWithPayroll('PAY-1001', 'campus123');
-      }
-    };
-
-    bootstrap();
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [loginWithPayroll, signedOut]);
+  }, []);
 
   // Listen for 401 expiry events from apiClient
   useEffect(() => {
