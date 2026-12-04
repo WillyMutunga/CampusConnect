@@ -24,48 +24,6 @@ import {
 } from './utils/notifications';
 import { ShieldAlert, Bell, X } from 'lucide-react';
 
-const INITIAL_CHANNELS = [
-  {
-    id: '44444444-4444-4444-8444-444444444401',
-    name: 'Senate & Executive Circulars',
-    code: 'senate-circulars',
-    description: 'Official high-priority circulars, policy notifications, and senate resolutions for all university staff.',
-    type: 'CAMPUS_BROADCAST',
-    department_id: null,
-    member_count: 6,
-    pinned_count: 1,
-    unread_count: 0,
-    is_member: true,
-    can_post: true
-  },
-  {
-    id: '44444444-4444-4444-8444-444444444402',
-    name: 'Campus General Broadcast',
-    code: 'campus-general',
-    description: 'All-staff announcements regarding campus facilities, public holidays, town hall briefings, and events.',
-    type: 'CAMPUS_BROADCAST',
-    department_id: null,
-    member_count: 6,
-    pinned_count: 0,
-    unread_count: 0,
-    is_member: true,
-    can_post: true
-  },
-  {
-    id: '44444444-4444-4444-8444-444444444403',
-    name: 'Computer Science Faculty',
-    code: 'comp-sci-faculty',
-    description: 'Academic staff discussions, lab resources, timetable coordination, and project advising.',
-    type: 'DEPT_PUBLIC',
-    department_id: '11111111-1111-4111-8111-111111111101',
-    member_count: 4,
-    pinned_count: 1,
-    unread_count: 0,
-    is_member: true,
-    can_post: true
-  }
-];
-
 export default function App() {
   const { staff, token, permissions, signedOut } = useAuth();
 
@@ -77,14 +35,10 @@ export default function App() {
     localStorage.setItem('campus_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  // Workspace state
-  const [channels, setChannels] = useState(INITIAL_CHANNELS);
+  // Workspace state (strictly populated from the authenticated user's scoped data)
+  const [channels, setChannels] = useState([]);
   const [staffDirectory, setStaffDirectory] = useState([]);
-  const [activeTarget, setActiveTarget] = useState({
-    type: 'channel',
-    id: INITIAL_CHANNELS[0].id,
-    data: INITIAL_CHANNELS[0]
-  });
+  const [activeTarget, setActiveTarget] = useState(null);
   const [messages, setMessages] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
@@ -93,6 +47,18 @@ export default function App() {
   const [gateAlerts, setGateAlerts] = useState([]);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
   const [filesRefreshKey, setFilesRefreshKey] = useState(0);
+
+  // Immediately wipe all previous user data when logging out or switching accounts
+  useEffect(() => {
+    setChannels([]);
+    setStaffDirectory([]);
+    setActiveTarget(null);
+    setMessages([]);
+    setChannelMembers([]);
+    setGateAlerts([]);
+    setNextCursor(null);
+    setHasMore(false);
+  }, [staff?.id, token]);
 
   // Modals state
   const [isGateModalOpen, setIsGateModalOpen] = useState(false);
@@ -214,15 +180,27 @@ export default function App() {
         const fetchedChannels = chanRes.value.data.channels || [];
         setChannels(fetchedChannels);
 
-        // Keep activeTarget channel data fresh with latest permissions (e.g. can_post after switching persona)
+        // Keep activeTarget channel data fresh or select the first accessible channel for this user
         const cur = activeTargetRef.current;
-        if (cur?.type === 'channel') {
+        if (!cur) {
+          if (fetchedChannels.length > 0) {
+            const def =
+              fetchedChannels.find((c) => c.type === 'DEPT_PUBLIC') ||
+              fetchedChannels.find((c) => c.code === 'senate-circulars') ||
+              fetchedChannels[0];
+            setActiveTarget({ type: 'channel', id: def.id, data: def });
+          }
+        } else if (cur.type === 'channel') {
           const match = fetchedChannels.find((c) => c.id === cur.id);
           if (match) {
             setActiveTarget({ type: 'channel', id: match.id, data: match });
           } else if (fetchedChannels.length > 0) {
-            const def = fetchedChannels.find((c) => c.code === 'senate-circulars') || fetchedChannels[0];
+            const def =
+              fetchedChannels.find((c) => c.type === 'DEPT_PUBLIC') ||
+              fetchedChannels[0];
             setActiveTarget({ type: 'channel', id: def.id, data: def });
+          } else {
+            setActiveTarget(null);
           }
         }
       }
@@ -350,9 +328,24 @@ export default function App() {
               prev.map((c) => (c.id === data.channel_id ? { ...c, unread_count: (c.unread_count || 0) + 1 } : c))
             );
           } else if (!data.channel_id && data.recipient_id === staff?.id && data.sender_id !== staff?.id) {
-            // Increment unread DM badge
+            // Increment unread DM badge and surface sender in Direct Messages list
             setStaffDirectory((prev) =>
-              prev.map((s) => (s.id === data.sender_id ? { ...s, unread_dm_count: (s.unread_dm_count || 0) + 1 } : s))
+              prev.map((s) =>
+                s.id === data.sender_id
+                  ? { ...s, unread_dm_count: (s.unread_dm_count || 0) + 1, has_dm_history: true, last_dm_at: data.created_at || new Date().toISOString() }
+                  : s
+              )
+            );
+          }
+
+          if (isForActiveDM && !data.channel_id) {
+            const peerId = data.sender_id === staff?.id ? data.recipient_id : data.sender_id;
+            setStaffDirectory((prev) =>
+              prev.map((s) =>
+                s.id === peerId
+                  ? { ...s, has_dm_history: true, last_dm_at: data.created_at || new Date().toISOString() }
+                  : s
+              )
             );
           }
 
@@ -490,6 +483,13 @@ export default function App() {
             if (prev.some((m) => m.id === res.data.message.id)) return prev;
             return [...prev, res.data.message];
           });
+          setStaffDirectory((prev) =>
+            prev.map((s) =>
+              s.id === activeTarget.id
+                ? { ...s, has_dm_history: true, last_dm_at: res.data.message.created_at || new Date().toISOString() }
+                : s
+            )
+          );
         }
       }
     } catch (err) {
@@ -678,7 +678,13 @@ export default function App() {
         activeTarget={activeTarget}
         onSelectTarget={setActiveTarget}
         onOpenCreateChannel={() => setIsCreateChannelOpen(true)}
-        onOpenGateModal={() => setIsGateModalOpen(true)}
+        onOpenGateModal={() => {
+          if (permissions?.is_security_desk) {
+            setIsGateModalOpen(true);
+          } else {
+            setIsRightPanelOpen(true);
+          }
+        }}
         onOpenDirectory={() => setIsDirectoryOpen(true)}
         onOpenAddStaff={() => setIsAddStaffOpen(true)}
         gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
@@ -724,7 +730,13 @@ export default function App() {
         <RightPanel
           target={activeTarget}
           gateAlerts={gateAlerts}
-          onOpenGateModal={() => setIsGateModalOpen(true)}
+          onOpenGateModal={() => {
+          if (permissions?.is_security_desk) {
+            setIsGateModalOpen(true);
+          } else {
+            setIsRightPanelOpen(true);
+          }
+        }}
           onCheckoutVisitor={handleCheckoutVisitor}
           onSelectStaff={handleSelectStaffForDM}
           onAddChannelMembers={handleAddChannelMembers}

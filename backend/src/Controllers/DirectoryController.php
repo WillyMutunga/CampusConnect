@@ -24,7 +24,11 @@ class DirectoryController
         $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
 
         $where = ["sp.is_active = TRUE"];
-        $queryParams = ['me_staff_id' => $currentStaffId];
+        $queryParams = [
+            'me_staff_id' => $currentStaffId,
+            'me_dm_1' => $currentStaffId,
+            'me_dm_2' => $currentStaffId
+        ];
 
         if (!empty($q)) {
             $pattern = '%' . strtolower($q) . '%';
@@ -87,7 +91,16 @@ class DirectoryController
                       AND m.sender_id = sp.id
                       AND m.recipient_id = :me_staff_id
                       AND m.is_read = FALSE
-                ) as unread_dm_count
+                ) as unread_dm_count,
+                (
+                    SELECT MAX(m.created_at)
+                    FROM messages m
+                    WHERE m.channel_id IS NULL
+                      AND (
+                          (m.sender_id = sp.id AND m.recipient_id = :me_dm_1)
+                          OR (m.sender_id = :me_dm_2 AND m.recipient_id = sp.id)
+                      )
+                ) as last_dm_at
             FROM staff_profiles sp
             JOIN users u ON u.id = sp.user_id
             LEFT JOIN departments d ON d.id = sp.department_id
@@ -106,6 +119,7 @@ class DirectoryController
         $staffList = Database::fetchAll($sql, $queryParams);
         foreach ($staffList as &$member) {
             $member['unread_dm_count'] = (int)$member['unread_dm_count'];
+            $member['has_dm_history'] = !empty($member['last_dm_at']);
         }
 
         return [

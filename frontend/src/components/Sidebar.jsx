@@ -57,6 +57,10 @@ export default function Sidebar({
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [showPersonaDropdown, setShowPersonaDropdown] = useState(false);
 
+  const DEMO_PAYROLLS = ['PAY-1000', 'PAY-1001', 'PAY-1002', 'PAY-1003', 'PAY-1004', 'PAY-9001'];
+  const isDemoUser = DEMO_PAYROLLS.includes(staff?.payroll_number);
+  const isSecurityDesk = Boolean(permissions?.is_security_desk);
+
   const broadcasts = channels.filter(c => c.type === 'CAMPUS_BROADCAST');
   const deptChannels = channels.filter(c => c.type === 'DEPT_PUBLIC');
   const committeeChannels = channels.filter(c => c.type === 'COMMITTEE_PRIVATE');
@@ -70,18 +74,35 @@ export default function Sidebar({
     );
   };
 
-  const filteredStaff = staffDirectory.filter(s => {
-    if (s.id === staff?.id) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      `${s.first_name} ${s.last_name}`.toLowerCase().includes(q) ||
-      (s.designation && s.designation.toLowerCase().includes(q)) ||
-      (s.office_room && s.office_room.toLowerCase().includes(q)) ||
-      (s.department_code && s.department_code.toLowerCase().includes(q)) ||
-      (s.teaching_units && s.teaching_units.toLowerCase().includes(q))
-    );
-  });
+  // Direct Messages: show ONLY colleagues with whom the user has an active conversation (or matches search)
+  const filteredStaff = staffDirectory
+    .filter(s => {
+      if (s.id === staff?.id) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          `${s.first_name} ${s.last_name}`.toLowerCase().includes(q) ||
+          (s.designation && s.designation.toLowerCase().includes(q)) ||
+          (s.office_room && s.office_room.toLowerCase().includes(q)) ||
+          (s.department_code && s.department_code.toLowerCase().includes(q)) ||
+          (s.teaching_units && s.teaching_units.toLowerCase().includes(q))
+        );
+      }
+      return Boolean(
+        s.has_dm_history ||
+        (s.unread_dm_count || 0) > 0 ||
+        (activeTarget?.type === 'dm' && activeTarget?.id === s.id)
+      );
+    })
+    .sort((a, b) => {
+      const ta = a.last_dm_at ? new Date(a.last_dm_at).getTime() : 0;
+      const tb = b.last_dm_at ? new Date(b.last_dm_at).getTime() : 0;
+      return tb - ta;
+    });
+
+  const visibleBroadcasts = filterList(broadcasts);
+  const visibleDeptChannels = filterList(deptChannels);
+  const visibleCommittees = filterList(committeeChannels);
 
   const currentStatus = STATUS_CONFIG[staff?.status] || STATUS_CONFIG['Online'];
 
@@ -108,19 +129,21 @@ export default function Sidebar({
             </div>
           </div>
 
-          {/* Gate Alert Quick Trigger */}
-          <button
-            onClick={onOpenGateModal}
-            title="Campus Gate Visitor Clearance"
-            className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors flex-shrink-0"
-          >
-            <ShieldAlert className="w-4 h-4" />
-            {gateAlertCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
-                {gateAlertCount}
-              </span>
-            )}
-          </button>
+          {/* Gate Alert Quick Trigger: Security Desk always sees Check-In; faculty see badge only if they have an active visitor */}
+          {(isSecurityDesk || gateAlertCount > 0) && (
+            <button
+              onClick={onOpenGateModal}
+              title={isSecurityDesk ? 'Campus Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting for you`}
+              className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors flex-shrink-0"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              {gateAlertCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                  {gateAlertCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Active Staff Profile Card & Status Dropdown */}
@@ -174,55 +197,71 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Persona Switcher for Role Evaluation */}
+        {/* Role Badge (Demo Persona Switcher only shown for demo accounts; real staff see a clean role pill) */}
         <div className="relative mt-2">
-          <button
-            onClick={() => setShowPersonaDropdown(!showPersonaDropdown)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-300 text-[11px] font-medium transition-colors"
-          >
-            <div className="flex items-center space-x-1.5 truncate">
-              <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-              <span className="truncate">
-                Role: <strong className="text-indigo-950 dark:text-white">{staff?.user_role || '...'}</strong> ({staff?.payroll_number || '—'})
-              </span>
-            </div>
-            <ChevronDown className="w-3 h-3 text-indigo-500 flex-shrink-0" />
-          </button>
-
-          {showPersonaDropdown && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-indigo-700/60 rounded-lg shadow-xl p-1.5 z-50 max-h-64 overflow-y-auto">
-              <div className="px-2 py-1 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-100 dark:border-slate-800 mb-1">
-                Switch Academic Persona
-              </div>
-              {demoAccounts.map(acc => (
-                <button
-                  key={acc.payroll_number}
-                  onClick={() => {
-                    switchPersona(acc.payroll_number);
-                    setShowPersonaDropdown(false);
-                  }}
-                  className={`w-full text-left p-1.5 rounded-md flex items-center space-x-2 text-xs transition-colors ${
-                    staff?.payroll_number === acc.payroll_number
-                      ? 'bg-indigo-50 dark:bg-indigo-600/30 text-indigo-900 dark:text-white font-semibold'
-                      : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <img src={acc.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{acc.first_name} {acc.last_name}</div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{acc.user_role} • {acc.payroll_number}</div>
-                  </div>
-                </button>
-              ))}
+          {isDemoUser ? (
+            <>
               <button
-                onClick={() => {
-                  setShowPersonaDropdown(false);
-                  logout();
-                }}
-                className="w-full mt-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] font-semibold text-indigo-700 dark:text-blue-400 hover:underline py-1"
+                onClick={() => setShowPersonaDropdown(!showPersonaDropdown)}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-300 text-[11px] font-medium transition-colors"
               >
-                Sign In with Custom Account...
+                <div className="flex items-center space-x-1.5 truncate">
+                  <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
+                  <span className="truncate">
+                    Role: <strong className="text-indigo-950 dark:text-white">{staff?.user_role || '...'}</strong> ({staff?.payroll_number || '—'})
+                  </span>
+                </div>
+                <ChevronDown className="w-3 h-3 text-indigo-500 flex-shrink-0" />
               </button>
+
+              {showPersonaDropdown && (
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-indigo-700/60 rounded-lg shadow-xl p-1.5 z-50 max-h-64 overflow-y-auto">
+                  <div className="px-2 py-1 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-100 dark:border-slate-800 mb-1">
+                    Switch Demo Persona
+                  </div>
+                  {demoAccounts.map(acc => (
+                    <button
+                      key={acc.payroll_number}
+                      onClick={() => {
+                        switchPersona(acc.payroll_number);
+                        setShowPersonaDropdown(false);
+                      }}
+                      className={`w-full text-left p-1.5 rounded-md flex items-center space-x-2 text-xs transition-colors ${
+                        staff?.payroll_number === acc.payroll_number
+                          ? 'bg-indigo-50 dark:bg-indigo-600/30 text-indigo-900 dark:text-white font-semibold'
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <img src={acc.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{acc.first_name} {acc.last_name}</div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{acc.user_role} • {acc.payroll_number}</div>
+                      </div>
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => {
+                      setShowPersonaDropdown(false);
+                      logout();
+                    }}
+                    className="w-full mt-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] font-semibold text-indigo-700 dark:text-blue-400 hover:underline py-1"
+                  >
+                    Sign In with Custom Account...
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-medium">
+              <div className="flex items-center space-x-1.5 truncate">
+                <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
+                <span className="truncate">
+                  <strong className="text-slate-900 dark:text-white">{staff?.user_role || '...'}</strong> • {staff?.payroll_number || '—'}
+                </span>
+              </div>
+              {staff?.department_code && (
+                <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-400 font-bold">{staff.department_code}</span>
+              )}
             </div>
           )}
         </div>
@@ -357,101 +396,118 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* Tier 3: Committees (Private) */}
-        <div>
-          <div className="flex items-center justify-between px-2 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
-              <Lock className="w-3 h-3 mr-1" />
-              Committees
-            </span>
-          </div>
+        {/* Tier 3: Committees (Private — shown only if user is enrolled in at least one) */}
+        {visibleCommittees.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between px-2 mb-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
+                <Lock className="w-3 h-3 mr-1" />
+                My Committees
+              </span>
+            </div>
 
-          <div className="space-y-0.5">
-            {filterList(committeeChannels).map(channel => {
-              const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
-              return (
-                <button
-                  key={channel.id}
-                  onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-indigo-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2 truncate">
-                    <Lock className={`w-3 h-3 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-500/80'}`} />
-                    <span className="truncate">{channel.name}</span>
-                  </div>
-                  {channel.unread_count > 0 && !isActive ? (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
-                      {channel.unread_count}
-                    </span>
-                  ) : (
-                    <span className={`text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
-                      {channel.member_count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <div className="space-y-0.5">
+              {visibleCommittees.map(channel => {
+                const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
+                return (
+                  <button
+                    key={channel.id}
+                    onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                      isActive
+                        ? 'bg-indigo-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2 truncate">
+                      <Lock className={`w-3 h-3 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-500/80'}`} />
+                      <span className="truncate">{channel.name}</span>
+                    </div>
+                    {channel.unread_count > 0 && !isActive ? (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                        {channel.unread_count}
+                      </span>
+                    ) : (
+                      <span className={`text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                        {channel.member_count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Tier 4: Direct Staff Messaging (DMs) */}
+        {/* Tier 4: Direct Staff Messaging (Only active conversations; click + to start a new chat) */}
         <div>
           <div className="flex items-center justify-between px-2 mb-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
               <MessageSquare className="w-3 h-3 mr-1" />
               Direct Messages
             </span>
-            <span className="text-[10px] text-slate-400 font-mono">
-              {filteredStaff.length}
-            </span>
+            <button
+              onClick={onOpenDirectory}
+              title="Start a new Direct Message"
+              className="p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <div className="space-y-0.5">
-            {filteredStaff.map(colleague => {
-              const isActive = activeTarget?.type === 'dm' && activeTarget?.id === colleague.id;
-              const colStatus = STATUS_CONFIG[colleague.status] || STATUS_CONFIG['Offline'];
-              const unread = colleague.unread_dm_count || 0;
+            {filteredStaff.length === 0 ? (
+              <button
+                onClick={onOpenDirectory}
+                className="w-full text-left px-2.5 py-2 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              >
+                {searchQuery.trim()
+                  ? 'No matching colleagues found.'
+                  : 'No direct chats yet. Click + to message a colleague.'}
+              </button>
+            ) : (
+              filteredStaff.map(colleague => {
+                const isActive = activeTarget?.type === 'dm' && activeTarget?.id === colleague.id;
+                const colStatus = STATUS_CONFIG[colleague.status] || STATUS_CONFIG['Offline'];
+                const unread = colleague.unread_dm_count || 0;
 
-              return (
-                <button
-                  key={colleague.id}
-                  onClick={() => onSelectTarget({ type: 'dm', id: colleague.id, data: colleague })}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-indigo-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2 truncate min-w-0">
-                    <div className="relative flex-shrink-0">
-                      <img
-                        src={colleague.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
-                        alt=""
-                        className="w-5 h-5 rounded-full object-cover"
-                      />
-                      <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${colStatus.color} ring-1 ring-white dark:ring-slate-900`} />
+                return (
+                  <button
+                    key={colleague.id}
+                    onClick={() => onSelectTarget({ type: 'dm', id: colleague.id, data: colleague })}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                      isActive
+                        ? 'bg-indigo-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2 truncate min-w-0">
+                      <div className="relative flex-shrink-0">
+                        <img
+                          src={colleague.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                          alt=""
+                          className="w-5 h-5 rounded-full object-cover"
+                        />
+                        <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${colStatus.color} ring-1 ring-white dark:ring-slate-900`} />
+                      </div>
+                      <span className={`truncate ${unread > 0 && !isActive ? 'font-bold text-slate-900 dark:text-white' : ''}`}>
+                        {colleague.first_name} {colleague.last_name}
+                      </span>
                     </div>
-                    <span className={`truncate ${unread > 0 && !isActive ? 'font-bold text-slate-900 dark:text-white' : ''}`}>
-                      {colleague.first_name} {colleague.last_name}
-                    </span>
-                  </div>
 
-                  {unread > 0 && !isActive ? (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white ml-1 flex-shrink-0">
-                      {unread}
-                    </span>
-                  ) : (
-                    <span className={`text-[10px] font-mono ml-1 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
-                      {colleague.department_code}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                    {unread > 0 && !isActive ? (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white ml-1 flex-shrink-0">
+                        {unread}
+                      </span>
+                    ) : (
+                      <span className={`text-[10px] font-mono ml-1 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                        {colleague.department_code}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 

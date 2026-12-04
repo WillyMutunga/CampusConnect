@@ -11,17 +11,58 @@ use Exception;
 class ChannelController
 {
     /**
+     * Strict channel visibility check:
+     * - CAMPUS_BROADCAST: visible to all active staff
+     * - DEPT_PUBLIC: visible only to same-department staff or explicitly enrolled members (or SUPER_ADMIN)
+     * - COMMITTEE_PRIVATE: visible strictly to enrolled members (or SUPER_ADMIN)
+     */
+    public static function canAccessChannel(string $channelId, array $currentStaff): ?array
+    {
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $deptId = $currentStaff['department_id'] ?? null;
+        $isSuperAdmin = ($currentStaff['user_role'] ?? '') === 'SUPER_ADMIN';
+
+        $channel = Database::fetchOne("
+            SELECT 
+                c.*,
+                d.name as department_name,
+                d.code as department_code,
+                cm.role as my_role,
+                (cm.staff_id IS NOT NULL) as is_member
+            FROM channels c
+            LEFT JOIN departments d ON d.id = c.department_id
+            LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.staff_id = :staff_id
+            WHERE c.id = :channel_id AND c.is_archived = FALSE
+        ", [
+            'channel_id' => $channelId,
+            'staff_id' => $staffId
+        ]);
+
+        if (!$channel) {
+            return null;
+        }
+
+        if ($isSuperAdmin || $channel['type'] === 'CAMPUS_BROADCAST' || !empty($channel['is_member'])) {
+            return $channel;
+        }
+
+        if ($channel['type'] === 'DEPT_PUBLIC' && ($channel['department_id'] === null || $channel['department_id'] === $deptId)) {
+            return $channel;
+        }
+
+        return null;
+    }
+
+    /**
      * GET /api/channels
-     * Returns channels visible to the current staff member:
-     * 1. CAMPUS_BROADCAST (Visible to all; read-only for regular lecturers)
-     * 2. DEPT_PUBLIC (For their department or general)
-     * 3. COMMITTEE_PRIVATE (Where staff is an enrolled member)
+     * Returns ONLY channels relevant to the current staff member
      */
     public function index(array $params, array $input, array $currentStaff): array
     {
         $staffId = $currentStaff['id'] ?? $currentStaff['staff_id'] ?? '';
         $deptId = $currentStaff['department_id'] ?? null;
         $canBroadcast = AuthMiddleware::canPostOfficialMemo($currentStaff);
+        $isSuperAdmin = ($currentStaff['user_role'] ?? '') === 'SUPER_ADMIN';
 
         $sql = "
             SELECT 
@@ -69,7 +110,7 @@ class ChannelController
                   c.type = 'CAMPUS_BROADCAST'
                   OR (c.type = 'DEPT_PUBLIC' AND (c.department_id = :dept_id OR c.department_id IS NULL))
                   OR cm.staff_id IS NOT NULL
-                  OR :is_admin = TRUE
+                  OR :is_super_admin = TRUE
               )
             ORDER BY 
                 CASE c.type
@@ -81,13 +122,11 @@ class ChannelController
                 c.name ASC
         ";
 
-        $isAdmin = in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN'], true);
-
         $channels = Database::fetchAll($sql, [
             'staff_id_unread' => $staffId,
             'staff_id_join' => $staffId,
             'dept_id' => $deptId,
-            'is_admin' => $isAdmin ? 'TRUE' : 'FALSE'
+            'is_super_admin' => $isSuperAdmin ? 'TRUE' : 'FALSE'
         ]);
 
         foreach ($channels as &$channel) {
@@ -109,30 +148,16 @@ class ChannelController
 
     /**
      * GET /api/channels/{id}
-     * Returns channel detail and member roster
+     * Returns channel detail and member roster (enforces visibility)
      */
     public function show(array $params, array $input, array $currentStaff): array
     {
         $channelId = $params['id'];
-
-        $channel = Database::fetchOne("
-            SELECT 
-                c.*,
-                d.name as department_name,
-                d.code as department_code,
-                cm.role as my_role
-            FROM channels c
-            LEFT JOIN departments d ON d.id = c.department_id
-            LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.staff_id = :staff_id
-            WHERE c.id = :channel_id
-        ", [
-            'channel_id' => $channelId,
-            'staff_id' => $currentStaff['id']
-        ]);
+        $channel = self::canAccessChannel($channelId, $currentStaff);
 
         if (!$channel) {
-            http_response_code(404);
-            return ['success' => false, 'error' => 'Channel not found'];
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Channel not found or you do not have access to it'];
         }
 
         // Get members
@@ -470,6 +495,10 @@ class ChannelController
     public function pinned(array $params, array $input, array $currentStaff): array
     {
         $channelId = $params['id'];
+        if (!self::canAccessChannel($channelId, $currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Access denied to this channel'];
+        }
 
         $pinned = Database::fetchAll("
             SELECT 
@@ -497,6 +526,10 @@ class ChannelController
     public function files(array $params, array $input, array $currentStaff): array
     {
         $channelId = $params['id'];
+        if (!self::canAccessChannel($channelId, $currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Access denied to this channel'];
+        }
 
         $files = Database::fetchAll("
             SELECT 

@@ -68,6 +68,9 @@ export class RealtimeStream {
             this.onEvent(ev.event, ev.data);
           });
         }
+        if (typeof res.data.latest_id === 'number' && res.data.latest_id > this.lastEventId) {
+          this.lastEventId = res.data.latest_id;
+        }
       }
     } catch (e) {
       if (this.onError) this.onError(e);

@@ -75,6 +75,10 @@ class MessageController
     public function index(array $params, array $input, array $currentStaff): array
     {
         $channelId = $params['id'];
+        if (!ChannelController::canAccessChannel($channelId, $currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Access denied to this channel'];
+        }
         $limit = min((int)($_GET['limit'] ?? 40), 100);
         $cursor = $_GET['cursor'] ?? null; // ISO timestamp or message id
 
@@ -191,11 +195,11 @@ class MessageController
             return ['success' => false, 'error' => 'Message content or attachment is required'];
         }
 
-        // Verify channel exists and check broadcast write permissions
-        $channel = Database::fetchOne("SELECT id, type, name FROM channels WHERE id = :id", ['id' => $channelId]);
+        // Verify channel exists and current staff has access to it
+        $channel = ChannelController::canAccessChannel($channelId, $currentStaff);
         if (!$channel) {
-            http_response_code(404);
-            return ['success' => false, 'error' => 'Channel not found'];
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Channel not found or you do not have access to post here'];
         }
 
         if ($channel['type'] === 'CAMPUS_BROADCAST' && !AuthMiddleware::canPostOfficialMemo($currentStaff)) {

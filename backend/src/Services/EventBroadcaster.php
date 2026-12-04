@@ -61,7 +61,7 @@ class EventBroadcaster
         return self::dispatch('gate.visitor_checkout', $gateAlert, null);
     }
 
-    public static function getEventsSince(int $sinceId, ?string $staffId = null, int $limit = 50): array
+    public static function getEventsSince(int $sinceId, ?string $staffId = null, int $limit = 50, ?array $currentStaff = null): array
     {
         $sql = "
             SELECT id, event_type, payload, recipient_staff_id, created_at
@@ -79,15 +79,56 @@ class EventBroadcaster
         $stmt->execute();
 
         $rows = $stmt->fetchAll();
-        return array_map(function ($row) {
-            return [
+
+        // Load staff profile context if not provided so we can enforce strict per-user visibility
+        if ($currentStaff === null && $staffId) {
+            $currentStaff = Database::fetchOne("
+                SELECT sp.*, u.role as user_role
+                FROM staff_profiles sp
+                JOIN users u ON u.id = sp.user_id
+                WHERE sp.id = :id
+            ", ['id' => $staffId]);
+        }
+
+        $isSecurityOrSuper = in_array($currentStaff['user_role'] ?? '', ['SECURITY_DESK', 'SUPER_ADMIN'], true);
+        $channelAccessCache = [];
+        $filtered = [];
+
+        foreach ($rows as $row) {
+            $eventType = $row['event_type'];
+            $data = is_string($row['payload']) ? json_decode($row['payload'], true) : $row['payload'];
+            if (!is_array($data)) {
+                $data = [];
+            }
+
+            // 1. Strict gate visitor scoping: only host staff or Security Desk / SuperAdmin
+            if ($eventType === 'gate.visitor_alert' || $eventType === 'gate.visitor_checkout') {
+                if (!$isSecurityOrSuper && ($data['host_staff_id'] ?? '') !== $staffId) {
+                    continue;
+                }
+            }
+
+            // 2. Strict channel message / pin scoping: only users with access to that channel
+            if (($eventType === 'message.created' || $eventType === 'message.pinned') && !empty($data['channel_id']) && $currentStaff) {
+                $cid = (string)$data['channel_id'];
+                if (!array_key_exists($cid, $channelAccessCache)) {
+                    $channelAccessCache[$cid] = \CampusConnect\Controllers\ChannelController::canAccessChannel($cid, $currentStaff) !== null;
+                }
+                if (!$channelAccessCache[$cid]) {
+                    continue;
+                }
+            }
+
+            $filtered[] = [
                 'id' => (int)$row['id'],
-                'event' => $row['event_type'],
-                'data' => is_string($row['payload']) ? json_decode($row['payload'], true) : $row['payload'],
+                'event' => $eventType,
+                'data' => $data,
                 'recipient_staff_id' => $row['recipient_staff_id'],
                 'created_at' => $row['created_at']
             ];
-        }, $rows);
+        }
+
+        return $filtered;
     }
 
     /**

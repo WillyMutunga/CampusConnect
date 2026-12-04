@@ -19,7 +19,7 @@ class GateLogController
      */
     public function index(array $params, array $input, array $currentStaff): array
     {
-        $isSecurityOrAdmin = in_array($currentStaff['user_role'], ['SECURITY_DESK', 'SUPER_ADMIN', 'DEAN'], true);
+        $isSecurityOrAdmin = in_array($currentStaff['user_role'], ['SECURITY_DESK', 'SUPER_ADMIN'], true);
         $filterStatus = $_GET['status'] ?? null;
 
         $where = [];

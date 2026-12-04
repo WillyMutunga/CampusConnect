@@ -110,16 +110,22 @@ $router->get('/api/events/stream', function ($params, $input, $staff) {
 
 $router->get('/api/events/poll', function ($params, $input, $staff) {
     $sinceId = isset($_GET['since_id']) ? (int)$_GET['since_id'] : -1;
+    $latest = \CampusConnect\Database::fetchOne("SELECT COALESCE(MAX(id), 0) as max_id FROM system_events");
+    $latestId = (int)($latest['max_id'] ?? 0);
+
     if ($sinceId < 0) {
-        $latest = \CampusConnect\Database::fetchOne("SELECT COALESCE(MAX(id), 0) as max_id FROM system_events");
         return [
             'success' => true,
-            'latest_id' => (int)($latest['max_id'] ?? 0),
+            'latest_id' => $latestId,
             'events' => []
         ];
     }
-    $events = EventBroadcaster::getEventsSince($sinceId, $staff['id'] ?? null);
-    return ['success' => true, 'events' => $events];
+    $events = EventBroadcaster::getEventsSince($sinceId, $staff['id'] ?? null, 50, $staff);
+    return [
+        'success' => true,
+        'latest_id' => $latestId,
+        'events' => $events
+    ];
 }, true);
 
 // ============================================================================
