@@ -11,6 +11,17 @@ import CreateChannelModal from './components/CreateChannelModal';
 import DirectoryModal from './components/DirectoryModal';
 import AddStaffModal from './components/AddStaffModal';
 import LoginModal from './components/LoginModal';
+import {
+  initAudioUnlock,
+  isSoundEnabled,
+  setSoundEnabled as persistSoundEnabled,
+  playNotificationSound,
+  getNotificationPermission,
+  enableNotificationsFlow,
+  syncPushSubscriptionIfGranted,
+  notifyIncomingAlert,
+  updateUnreadIndicators
+} from './utils/notifications';
 import { ShieldAlert, Bell, X } from 'lucide-react';
 
 const INITIAL_CHANNELS = [
@@ -93,10 +104,100 @@ export default function App() {
   // Live toast notification
   const [activeToast, setActiveToast] = useState(null);
 
+  // WhatsApp-style Notification, Sound & PWA Install state
+  const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
+  const [soundEnabled, setSoundEnabled] = useState(() => isSoundEnabled());
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+
   const activeTargetRef = useRef(activeTarget);
+  const channelsRef = useRef(channels);
+  const staffDirRef = useRef(staffDirectory);
   useEffect(() => {
     activeTargetRef.current = activeTarget;
   }, [activeTarget]);
+  useEffect(() => {
+    channelsRef.current = channels;
+  }, [channels]);
+  useEffect(() => {
+    staffDirRef.current = staffDirectory;
+  }, [staffDirectory]);
+
+  // Unlock Web Audio + capture PWA beforeinstallprompt + listen for Service Worker click navigation
+  useEffect(() => {
+    initAudioUnlock();
+
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    const handleSwMessage = (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === 'CAMPUS_PUSH_RECEIVED') {
+        playNotificationSound(msg.payload?.urgent ? 'urgent' : 'message');
+      } else if (msg.type === 'CAMPUS_OPEN_TARGET') {
+        if (msg.target_type === 'channel' && msg.target_id) {
+          const ch = channelsRef.current.find((c) => c.id === msg.target_id);
+          if (ch) setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+        } else if (msg.target_type === 'dm' && msg.target_id) {
+          const person = staffDirRef.current.find((s) => s.id === msg.target_id);
+          if (person) setActiveTarget({ type: 'dm', id: person.id, data: person });
+        }
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, []);
+
+  // Re-sync VAPID push subscription for the logged-in staff member whenever token changes
+  useEffect(() => {
+    if (!token) return;
+    syncPushSubscriptionIfGranted();
+  }, [token, staff?.id]);
+
+  // Keep browser tab title "(N) CampusConnect" & OS app badge synced with total unread counts
+  useEffect(() => {
+    const channelUnread = channels.reduce((sum, c) => sum + (c.unread_count || 0), 0);
+    const dmUnread = staffDirectory.reduce((sum, s) => sum + (s.unread_dm_count || 0), 0);
+    updateUnreadIndicators(channelUnread + dmUnread);
+  }, [channels, staffDirectory]);
+
+  // Handle deep-link query params (/?channel=... or /?dm=...) when opened from a closed-browser push notification
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const dmParam = params.get('dm');
+    const chanParam = params.get('channel');
+
+    if (dmParam && staffDirectory.length > 0) {
+      const person = staffDirectory.find((s) => s.id === dmParam);
+      if (person) {
+        setActiveTarget({ type: 'dm', id: person.id, data: person });
+        window.history.replaceState({}, '', '/');
+      }
+    } else if (chanParam && channels.length > 0) {
+      const ch = channels.find((c) => c.id === chanParam);
+      if (ch) {
+        setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+        window.history.replaceState({}, '', '/');
+      }
+    }
+  }, [channels, staffDirectory]);
 
   // 1. Load Channels, Directory & Gate Alerts whenever token / persona changes
   const loadInitialData = useCallback(async () => {
@@ -262,6 +363,37 @@ export default function App() {
               type: 'memo'
             });
           }
+
+          // Play sound chime & fire OS notification when outside app for any incoming message from others
+          if (data.sender_id !== staff?.id) {
+            const senderName = `${data.sender_first_name || ''} ${data.sender_last_name || ''}`.trim() || 'Colleague';
+            const isDirect = !data.channel_id;
+            if (isDirect && data.recipient_id === staff?.id) {
+              notifyIncomingAlert({
+                title: senderName,
+                body: data.content || 'Sent an attachment',
+                tag: `msg-${data.id}`,
+                urgent: data.message_type === 'GATE_ALERT',
+                onClick: () => {
+                  const person = staffDirRef.current.find((s) => s.id === data.sender_id);
+                  if (person) setActiveTarget({ type: 'dm', id: person.id, data: person });
+                }
+              });
+            } else if (data.channel_id) {
+              const ch = channelsRef.current.find((c) => c.id === data.channel_id);
+              notifyIncomingAlert({
+                title: data.is_official_memo
+                  ? `Official Circular (${data.memo_reference_no || 'Senate'})`
+                  : `#${ch?.name || 'Channel'} — ${senderName}`,
+                body: data.content || 'Sent an attachment',
+                tag: `msg-${data.id}`,
+                urgent: Boolean(data.is_official_memo && data.memo_priority === 'URGENT'),
+                onClick: () => {
+                  if (ch) setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+                }
+              });
+            }
+          }
         }
 
         if (eventName === 'message.reaction') {
@@ -295,6 +427,12 @@ export default function App() {
               title: `Gate Desk: Visitor ${data.visitor_name}`,
               message: `Checked in at Main Gatehouse for ${data.host_office_room || 'your office'}. Badge #${data.badge_number}`,
               type: 'visitor'
+            });
+            notifyIncomingAlert({
+              title: `Gate Desk: Visitor ${data.visitor_name}`,
+              body: `Badge #${data.badge_number} at Main Gatehouse -> ${data.host_office_room || 'your office'}`,
+              tag: `gate-${data.id}`,
+              urgent: true
             });
           }
         }
@@ -468,6 +606,38 @@ export default function App() {
     setActiveTarget({ type: 'dm', id: fullRecord.id, data: fullRecord });
   };
 
+  const handleEnableNotifications = async () => {
+    const res = await enableNotificationsFlow();
+    setNotificationPermission(res.permission);
+    if (res.permission === 'denied') {
+      alert('Notifications are blocked in your browser settings. Please allow notifications for this site in the address bar lock icon.');
+    } else if (res.permission === 'granted') {
+      setActiveToast({
+        title: res.pushSubscribed ? 'Background Push & Sound Enabled' : 'Desktop Alerts & Sound Enabled',
+        message: res.pushSubscribed
+          ? 'You will now receive instant alerts with sound even when CampusConnect is closed.'
+          : 'Desktop alerts and sound chimes are active while CampusConnect is open.',
+        type: 'memo'
+      });
+    }
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    persistSoundEnabled(next);
+    if (next) {
+      playNotificationSound('message');
+    }
+  };
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    setDeferredInstallPrompt(null);
+  };
+
   const currentPinnedCount = messages.filter((m) => m.is_pinned).length;
   const isChannel = activeTarget?.type === 'channel';
   const isBroadcastReadOnly =
@@ -514,6 +684,12 @@ export default function App() {
         gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
         darkMode={darkMode}
         onToggleTheme={() => setDarkMode((d) => !d)}
+        notificationPermission={notificationPermission}
+        soundEnabled={soundEnabled}
+        onEnableNotifications={handleEnableNotifications}
+        onToggleSound={handleToggleSound}
+        canInstallPwa={Boolean(deferredInstallPrompt)}
+        onInstallPwa={handleInstallPwa}
       />
 
       {/* Pane 2: Central Discussion & Message Stream */}

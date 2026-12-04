@@ -17,7 +17,12 @@ import {
   UserPlus,
   Sun,
   Moon,
-  Eye
+  Eye,
+  Bell,
+  BellRing,
+  Volume2,
+  VolumeX,
+  Download
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
@@ -39,7 +44,13 @@ export default function Sidebar({
   onOpenAddStaff,
   gateAlertCount = 0,
   darkMode = false,
-  onToggleTheme
+  onToggleTheme,
+  notificationPermission = 'default',
+  soundEnabled = true,
+  onEnableNotifications,
+  onToggleSound,
+  canInstallPwa = false,
+  onInstallPwa
 }) {
   const { staff, permissions, demoAccounts, switchPersona, logout, updateStatus } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
@@ -446,14 +457,68 @@ export default function Sidebar({
 
       </div>
 
-      {/* 4. Footer Bar */}
+      {/* 4. Notification Enable Prompt + PWA Install Prompt */}
+      {(notificationPermission === 'default' || canInstallPwa) && (
+        <div className="px-2.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-indigo-50/70 dark:bg-indigo-950/30 space-y-1.5">
+          {notificationPermission === 'default' && (
+            <button
+              onClick={onEnableNotifications}
+              className="w-full flex items-center justify-center space-x-1.5 py-1.5 px-2.5 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold transition-colors shadow-sm"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>Enable Push &amp; Sound Alerts</span>
+            </button>
+          )}
+          {canInstallPwa && (
+            <button
+              onClick={onInstallPwa}
+              className="w-full flex items-center justify-center space-x-1.5 py-1.5 px-2.5 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Install CampusConnect App</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 5. Footer Bar */}
       <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center space-x-1.5 text-[11px]">
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
           <span className="font-medium text-slate-700 dark:text-slate-300">Live Sync</span>
         </div>
 
-        <div className="flex items-center space-x-1">
+        <div className="flex items-center space-x-0.5">
+          <button
+            onClick={onEnableNotifications}
+            title={
+              notificationPermission === 'granted'
+                ? 'Background Push Active (Click to send test alert)'
+                : notificationPermission === 'denied'
+                ? 'Notifications blocked in browser settings'
+                : 'Enable Background Push & Desktop Alerts'
+            }
+            className={`p-1.5 rounded-md transition-colors ${
+              notificationPermission === 'granted'
+                ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800'
+                : notificationPermission === 'denied'
+                ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-slate-800'
+                : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            {notificationPermission === 'granted' ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            onClick={onToggleSound}
+            title={soundEnabled ? 'Notification Sound On (Click to mute)' : 'Notification Sound Muted (Click to unmute)'}
+            className={`p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+              soundEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
           <button
             onClick={onToggleTheme}
             title={darkMode ? 'Switch to Academic Light Theme' : 'Switch to Dark Theme'}

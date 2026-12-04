@@ -6,6 +6,7 @@ namespace CampusConnect\Controllers;
 use CampusConnect\Database;
 use CampusConnect\Auth\AuthMiddleware;
 use CampusConnect\Services\EventBroadcaster;
+use CampusConnect\Services\WebPushService;
 use Exception;
 
 class GateLogController
@@ -195,6 +196,18 @@ class GateLogController
 
         // Dispatch real-time gate alert via event broadcaster
         EventBroadcaster::broadcastGateAlert($createdAlert);
+
+        // Dispatch high-priority background Web Push to the host staff member
+        WebPushService::sendToStaffIds([$hostStaffId], [
+            'title' => "Gate Desk: Visitor {$visitorName}",
+            'body' => "Badge #{$badgeNumber} arrived for {$officeRoom}. Purpose: " . mb_substr($purpose, 0, 100),
+            'tag' => "gate-{$alertId}",
+            'kind' => 'gate',
+            'urgent' => true,
+            'target_type' => 'dm',
+            'target_id' => $currentStaff['id'],
+            'url' => "/?dm={$currentStaff['id']}"
+        ]);
 
         return [
             'success' => true,

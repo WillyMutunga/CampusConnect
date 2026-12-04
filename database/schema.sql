@@ -32,6 +32,8 @@ DROP TABLE IF EXISTS staff_profiles CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 DROP TABLE IF EXISTS departments CASCADE;
 DROP TABLE IF EXISTS system_events CASCADE;
+DROP TABLE IF EXISTS push_subscriptions CASCADE;
+DROP TABLE IF EXISTS app_settings CASCADE;
 
 -- ----------------------------------------------------------------------------
 -- 1. DEPARTMENTS
@@ -187,6 +189,29 @@ CREATE TABLE system_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- ----------------------------------------------------------------------------
+-- 11. WEB PUSH SUBSCRIPTIONS (Background OS & Mobile Notifications)
+-- ----------------------------------------------------------------------------
+CREATE TABLE push_subscriptions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    staff_id UUID NOT NULL REFERENCES staff_profiles(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh VARCHAR(255) NOT NULL,
+    auth VARCHAR(255) NOT NULL,
+    user_agent VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ----------------------------------------------------------------------------
+-- 12. APP SETTINGS (Stores persistent VAPID keypair & portal configuration)
+-- ----------------------------------------------------------------------------
+CREATE TABLE app_settings (
+    setting_key VARCHAR(100) PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ============================================================================
 -- OPTIMAL PERFORMANCE INDEXES
 -- ============================================================================
@@ -228,3 +253,6 @@ CREATE INDEX idx_gate_alerts_status ON gate_visitor_alerts (status);
 
 -- System events index for real-time streaming
 CREATE INDEX idx_system_events_id_time ON system_events (id, created_at);
+
+-- Push subscriptions lookup by staff member
+CREATE INDEX idx_push_subscriptions_staff ON push_subscriptions (staff_id);

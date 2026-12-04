@@ -40,6 +40,7 @@ use CampusConnect\Controllers\ChannelController;
 use CampusConnect\Controllers\MessageController;
 use CampusConnect\Controllers\DirectoryController;
 use CampusConnect\Controllers\GateLogController;
+use CampusConnect\Controllers\PushController;
 
 $router = new Router();
 
@@ -90,6 +91,14 @@ $router->post('/api/staff/status', [DirectoryController::class, 'updateStatus'],
 $router->get('/api/gate-alerts', [GateLogController::class, 'index'], true);
 $router->post('/api/gate-alerts', [GateLogController::class, 'store'], true);
 $router->post('/api/gate-alerts/{id}/checkout', [GateLogController::class, 'checkout'], true);
+
+// ============================================================================
+// 5B. WEB PUSH NOTIFICATIONS (VAPID)
+// ============================================================================
+$router->get('/api/push/vapid-public-key', [PushController::class, 'vapidPublicKey'], true);
+$router->post('/api/push/subscribe', [PushController::class, 'subscribe'], true);
+$router->post('/api/push/unsubscribe', [PushController::class, 'unsubscribe'], true);
+$router->post('/api/push/test', [PushController::class, 'testPush'], true);
 
 // ============================================================================
 // 6. REAL-TIME EVENT STREAM (Server-Sent Events / EventSource)

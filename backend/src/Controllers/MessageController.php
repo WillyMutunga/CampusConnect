@@ -6,6 +6,7 @@ namespace CampusConnect\Controllers;
 use CampusConnect\Database;
 use CampusConnect\Auth\AuthMiddleware;
 use CampusConnect\Services\EventBroadcaster;
+use CampusConnect\Services\WebPushService;
 use Exception;
 
 class MessageController
@@ -299,6 +300,32 @@ class MessageController
         // Broadcast real-time event
         EventBroadcaster::broadcastMessage($fullMsg);
 
+        // Dispatch background Web Push to channel members (excluding sender)
+        $recipientRows = Database::fetchAll("
+            SELECT staff_id FROM channel_members
+            WHERE channel_id = :cid AND staff_id <> :sid
+        ", [
+            'cid' => $channelId,
+            'sid' => $staffId
+        ]);
+        $recipientIds = array_column($recipientRows, 'staff_id');
+        if (!empty($recipientIds)) {
+            $senderName = trim($fullMsg['sender_first_name'] . ' ' . $fullMsg['sender_last_name']);
+            $preview = $content !== '' ? mb_substr($content, 0, 140) : 'Sent an attachment';
+            WebPushService::sendToStaffIds($recipientIds, [
+                'title' => $isOfficial
+                    ? "Official Circular ({$memoRef})"
+                    : "#{$channel['name']} — {$senderName}",
+                'body' => $preview,
+                'tag' => "msg-{$messageId}",
+                'kind' => $isOfficial ? 'memo' : 'channel',
+                'urgent' => $isOfficial && $memoPriority === 'URGENT',
+                'target_type' => 'channel',
+                'target_id' => $channelId,
+                'url' => "/?channel={$channelId}"
+            ]);
+        }
+
         return [
             'success' => true,
             'message' => $fullMsg
@@ -500,6 +527,22 @@ class MessageController
         $fullMsg['is_mine'] = true;
 
         EventBroadcaster::broadcastMessage($fullMsg);
+
+        // Dispatch background Web Push to DM recipient
+        if ($recipientStaffId !== $currentStaffId) {
+            $senderName = trim($fullMsg['sender_first_name'] . ' ' . $fullMsg['sender_last_name']);
+            $preview = $content !== '' ? mb_substr($content, 0, 140) : 'Sent an attachment';
+            WebPushService::sendToStaffIds([$recipientStaffId], [
+                'title' => $senderName,
+                'body' => $preview,
+                'tag' => "msg-{$messageId}",
+                'kind' => 'dm',
+                'urgent' => false,
+                'target_type' => 'dm',
+                'target_id' => $currentStaffId,
+                'url' => "/?dm={$currentStaffId}"
+            ]);
+        }
 
         return [
             'success' => true,
