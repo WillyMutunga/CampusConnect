@@ -3,9 +3,13 @@
 -- Production PostgreSQL 15+ Schema
 -- ============================================================================
 
--- Ensure UUID extension is available
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- gen_random_uuid() is built into PostgreSQL 13+; optionally enable extensions if permitted
+DO $$
+BEGIN
+    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+END $$;
 
 -- Drop existing tables in reverse dependency order if rebuilding
 DROP TABLE IF EXISTS message_reactions CASCADE;

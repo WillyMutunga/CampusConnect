@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+($loadEnv = require __DIR__ . '/env.php')();
+
 return [
     'host' => getenv('DB_HOST') ?: 'localhost',
     'port' => (int)(getenv('DB_PORT') ?: 5432),
