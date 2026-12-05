@@ -68,7 +68,31 @@ export default function MessageStream({
   useEffect(() => {
     setSelectedMsgId(null);
     setActiveEmojiPickerMsgId(null);
+    setEditingMsgId(null);
   }, [target?.id]);
+
+  // Allow Esc to dismiss lightbox, inline edit, emoji picker, or mobile action bar before closing the conversation
+  useEffect(() => {
+    const onLocalEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxImage) {
+        e.preventDefault();
+        setLightboxImage(null);
+      } else if (editingMsgId) {
+        e.preventDefault();
+        setEditingMsgId(null);
+        setEditDraft('');
+      } else if (activeEmojiPickerMsgId) {
+        e.preventDefault();
+        setActiveEmojiPickerMsgId(null);
+      } else if (selectedMsgId) {
+        e.preventDefault();
+        setSelectedMsgId(null);
+      }
+    };
+    window.addEventListener('keydown', onLocalEsc, true);
+    return () => window.removeEventListener('keydown', onLocalEsc, true);
+  }, [lightboxImage, editingMsgId, activeEmojiPickerMsgId, selectedMsgId]);
 
   useEffect(() => {
     if (!loadingMore && messages.length > prevLenRef.current) {
@@ -154,23 +178,23 @@ export default function MessageStream({
       )}
 
       {/* 1. Channel / DM Header Bar */}
-      <div className="h-12 sm:h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/95 px-2 sm:px-4 flex items-center justify-between flex-shrink-0 z-10 gap-1.5 sm:gap-2">
-        <div className="flex items-center space-x-1.5 sm:space-x-3 min-w-0 flex-1">
-          {/* Mobile WhatsApp-style Back to Chats List Button */}
-          <button
-            onClick={onBackToList}
-            title="Back to chats & channels"
-            className="lg:hidden relative flex items-center justify-center p-1.5 -ml-0.5 rounded-full hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex-shrink-0 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            {totalUnreadCount > 0 && (
-              <span className="absolute top-0 right-0 min-w-[15px] h-3.5 px-1 rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
-                {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
-              </span>
-            )}
-          </button>
+      {target && (
+        <div className="h-12 sm:h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/95 px-2 sm:px-4 flex items-center justify-between flex-shrink-0 z-10 gap-1.5 sm:gap-2">
+          <div className="flex items-center space-x-1.5 sm:space-x-3 min-w-0 flex-1">
+            {/* Back / Close Conversation Button (Works on both Mobile & Desktop; shortcut: Esc) */}
+            <button
+              onClick={onBackToList}
+              title="Close conversation (Esc)"
+              className="relative flex items-center justify-center p-1.5 -ml-0.5 rounded-full hover:bg-slate-100 active:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex-shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              {totalUnreadCount > 0 && (
+                <span className="lg:hidden absolute top-0 right-0 min-w-[15px] h-3.5 px-1 rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
+                  {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+                </span>
+              )}
+            </button>
 
-          {target && (
             <div
               onClick={() => {
                 if (typeof window !== 'undefined' && window.innerWidth < 1280) {
@@ -227,65 +251,65 @@ export default function MessageStream({
                 </p>
               </div>
             </div>
-          )}
-        </div>
+          </div>
 
-        {/* Header Action Controls */}
-        <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
-          {/* Global Scoped Message Search */}
-          <button
-            onClick={onOpenSearch}
-            title="Search messages & circulars (Ctrl+K)"
-            className="p-1.5 rounded-lg sm:rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-
-          {isChannel && channelData?.type === 'DEPT_PUBLIC' && (
-            channelData.is_member === false ? (
-              <button
-                onClick={() => onJoinChannel?.(channelData.id)}
-                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Join</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => onLeaveChannel?.(channelData.id)}
-                title="Leave department channel"
-                className="hidden md:flex items-center space-x-1 px-2 py-1.5 rounded-md text-xs font-medium bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 transition-colors"
-              >
-                <UserMinus className="w-3.5 h-3.5" />
-                <span>Leave</span>
-              </button>
-            )
-          )}
-
-          {isChannel && (
+          {/* Header Action Controls */}
+          <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
+            {/* Global Scoped Message Search */}
             <button
-              onClick={onOpenPinnedDrawer}
-              className={`flex items-center space-x-1 px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md text-xs font-semibold border transition-colors ${
-                pinnedCount > 0
-                  ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              onClick={onOpenSearch}
+              title="Search messages & circulars (Ctrl+K)"
+              className="p-1.5 rounded-lg sm:rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
             >
-              <Pin className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Pinned</span>
-              <span>{pinnedCount > 0 ? `(${pinnedCount})` : ''}</span>
+              <Search className="w-4 h-4" />
             </button>
-          )}
 
-          <button
-            onClick={onToggleRightPanel}
-            title={isRightPanelOpen ? 'Collapse Context Panel' : 'Expand Context Panel'}
-            className="p-1.5 rounded-lg sm:rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
-          >
-            {isRightPanelOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
-          </button>
+            {isChannel && channelData?.type === 'DEPT_PUBLIC' && (
+              channelData.is_member === false ? (
+                <button
+                  onClick={() => onJoinChannel?.(channelData.id)}
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Join</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => onLeaveChannel?.(channelData.id)}
+                  title="Leave department channel"
+                  className="hidden md:flex items-center space-x-1 px-2 py-1.5 rounded-md text-xs font-medium bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 transition-colors"
+                >
+                  <UserMinus className="w-3.5 h-3.5" />
+                  <span>Leave</span>
+                </button>
+              )
+            )}
+
+            {isChannel && (
+              <button
+                onClick={onOpenPinnedDrawer}
+                className={`flex items-center space-x-1 px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md text-xs font-semibold border transition-colors ${
+                  pinnedCount > 0
+                    ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Pinned</span>
+                <span>{pinnedCount > 0 ? `(${pinnedCount})` : ''}</span>
+              </button>
+            )}
+
+            <button
+              onClick={onToggleRightPanel}
+              title={isRightPanelOpen ? 'Collapse Context Panel' : 'Expand Context Panel'}
+              className="p-1.5 rounded-lg sm:rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
+            >
+              {isRightPanelOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2. Messages Stream */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3.5 bg-zinc-50/40 dark:bg-slate-900">

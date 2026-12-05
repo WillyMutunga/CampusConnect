@@ -55,37 +55,6 @@ export default function App() {
   const [replyingTo, setReplyingTo] = useState(null);
   const [filesRefreshKey, setFilesRefreshKey] = useState(0);
 
-  // Immediately wipe all previous user data when logging out or switching accounts
-  useEffect(() => {
-    setChannels([]);
-    setStaffDirectory([]);
-    setActiveTarget(null);
-    setMessages([]);
-    setChannelMembers([]);
-    setGateAlerts([]);
-    setNextCursor(null);
-    setHasMore(false);
-    setReplyingTo(null);
-    setMobileView('list');
-  }, [staff?.id, token]);
-
-  // Clear reply quote when switching conversations
-  useEffect(() => {
-    setReplyingTo(null);
-  }, [activeTarget?.id]);
-
-  // Global Ctrl+K / Cmd+K shortcut for scoped message search
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsSearchOpen((open) => !open);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   // Modals state
   const [isGateModalOpen, setIsGateModalOpen] = useState(false);
   const [isPinnedDrawerOpen, setIsPinnedDrawerOpen] = useState(false);
@@ -106,6 +75,7 @@ export default function App() {
   const activeTargetRef = useRef(activeTarget);
   const channelsRef = useRef(channels);
   const staffDirRef = useRef(staffDirectory);
+  const hasAutoSelectedRef = useRef(false);
   useEffect(() => {
     activeTargetRef.current = activeTarget;
   }, [activeTarget]);
@@ -115,6 +85,76 @@ export default function App() {
   useEffect(() => {
     staffDirRef.current = staffDirectory;
   }, [staffDirectory]);
+
+  // Immediately wipe all previous user data when logging out or switching accounts
+  useEffect(() => {
+    hasAutoSelectedRef.current = false;
+    setChannels([]);
+    setStaffDirectory([]);
+    setActiveTarget(null);
+    setMessages([]);
+    setChannelMembers([]);
+    setGateAlerts([]);
+    setNextCursor(null);
+    setHasMore(false);
+    setReplyingTo(null);
+    setMobileView('list');
+  }, [staff?.id, token]);
+
+  // Clear reply quote when switching conversations
+  useEffect(() => {
+    setReplyingTo(null);
+  }, [activeTarget?.id]);
+
+  // Close the currently open conversation (used by Esc key and ← Back button)
+  const handleCloseConversation = useCallback(() => {
+    setActiveTarget(null);
+    setMessages([]);
+    setChannelMembers([]);
+    setNextCursor(null);
+    setHasMore(false);
+    setReplyingTo(null);
+    setMobileView('list');
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      setIsRightPanelOpen(false);
+    }
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl+K (Search) and Esc (Close modal or close open conversation)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((open) => !open);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        if (isSearchOpen) { setIsSearchOpen(false); return; }
+        if (isDirectoryOpen) { setIsDirectoryOpen(false); return; }
+        if (isSettingsOpen) { setIsSettingsOpen(false); return; }
+        if (isCreateChannelOpen) { setIsCreateChannelOpen(false); return; }
+        if (isAddStaffOpen) { setIsAddStaffOpen(false); return; }
+        if (isGateModalOpen) { setIsGateModalOpen(false); return; }
+        if (isPinnedDrawerOpen) { setIsPinnedDrawerOpen(false); return; }
+        if (activeTargetRef.current) {
+          handleCloseConversation();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isSearchOpen,
+    isDirectoryOpen,
+    isSettingsOpen,
+    isCreateChannelOpen,
+    isAddStaffOpen,
+    isGateModalOpen,
+    isPinnedDrawerOpen,
+    handleCloseConversation
+  ]);
 
   // Unlock Web Audio + capture PWA beforeinstallprompt + listen for Service Worker click navigation
   useEffect(() => {
@@ -216,25 +256,21 @@ export default function App() {
         const fetchedChannels = chanRes.value.data.channels || [];
         setChannels(fetchedChannels);
 
-        // Keep activeTarget channel data fresh or select the first accessible channel for this user
+        // Keep activeTarget channel data fresh or select the first accessible channel once on initial load
         const cur = activeTargetRef.current;
-        if (!cur) {
+        if (!cur && !hasAutoSelectedRef.current) {
           if (fetchedChannels.length > 0) {
+            hasAutoSelectedRef.current = true;
             const def =
               fetchedChannels.find((c) => c.type === 'DEPT_PUBLIC') ||
               fetchedChannels.find((c) => c.code === 'senate-circulars') ||
               fetchedChannels[0];
             setActiveTarget({ type: 'channel', id: def.id, data: def });
           }
-        } else if (cur.type === 'channel') {
+        } else if (cur?.type === 'channel') {
           const match = fetchedChannels.find((c) => c.id === cur.id);
           if (match) {
             setActiveTarget({ type: 'channel', id: match.id, data: match });
-          } else if (fetchedChannels.length > 0) {
-            const def =
-              fetchedChannels.find((c) => c.type === 'DEPT_PUBLIC') ||
-              fetchedChannels[0];
-            setActiveTarget({ type: 'channel', id: def.id, data: def });
           } else {
             setActiveTarget(null);
           }
@@ -856,7 +892,7 @@ export default function App() {
           onToggleRightPanel={() => setIsRightPanelOpen((o) => !o)}
           onJoinChannel={handleJoinChannel}
           onLeaveChannel={handleLeaveChannel}
-          onBackToList={() => setMobileView('list')}
+          onBackToList={handleCloseConversation}
           totalUnreadCount={totalUnreadCount}
           onOpenSearch={() => setIsSearchOpen(true)}
           onReplyToMessage={(msg) => setReplyingTo(msg)}
@@ -865,19 +901,21 @@ export default function App() {
           onAcknowledgeMemo={handleAcknowledgeMemo}
         />
 
-        <MessageComposer
-          onSendMessage={handleSendMessage}
-          channelType={activeTarget?.data?.type}
-          isChannel={isChannel}
-          readOnly={isBroadcastReadOnly}
-          disabled={!token || !activeTarget}
-          replyingTo={replyingTo}
-          onCancelReply={() => setReplyingTo(null)}
-        />
+        {activeTarget && (
+          <MessageComposer
+            onSendMessage={handleSendMessage}
+            channelType={activeTarget?.data?.type}
+            isChannel={isChannel}
+            readOnly={isBroadcastReadOnly}
+            disabled={!token || !activeTarget}
+            replyingTo={replyingTo}
+            onCancelReply={() => setReplyingTo(null)}
+          />
+        )}
       </main>
 
       {/* Pane 3: Right Context Panel (Full-screen overlay on mobile, slide-over on tablet, docked pane on xl+) */}
-      {isRightPanelOpen && (
+      {isRightPanelOpen && activeTarget && (
         <>
           <div
             onClick={() => setIsRightPanelOpen(false)}
