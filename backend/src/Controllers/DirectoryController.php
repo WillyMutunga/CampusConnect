@@ -11,19 +11,35 @@ use Throwable;
 
 class DirectoryController
 {
+    private static bool $presenceChecked = false;
+
+    private static function ensurePresenceSchema(): void
+    {
+        if (self::$presenceChecked) return;
+        try {
+            Database::getConnection()->exec("ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+        } catch (Throwable $e) {
+            // ignore
+        }
+        self::$presenceChecked = true;
+    }
+
     /**
      * GET /api/staff
      * Filterable & searchable staff directory
      */
     public function index(array $params, array $input, array $currentStaff): array
     {
+        self::ensurePresenceSchema();
         $q = trim($_GET['q'] ?? '');
         $deptId = $_GET['department_id'] ?? null;
         $staffType = $_GET['staff_type'] ?? null;
         $status = $_GET['status'] ?? null;
+        $includeInactive = !empty($_GET['include_inactive'])
+            && in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true);
         $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
 
-        $where = ["sp.is_active = TRUE"];
+        $where = $includeInactive ? ["1=1"] : ["sp.is_active = TRUE"];
         $queryParams = [
             'me_staff_id' => $currentStaffId,
             'me_dm_1' => $currentStaffId,
@@ -79,6 +95,8 @@ class DirectoryController
                 sp.teaching_units,
                 sp.status,
                 sp.avatar_url,
+                sp.is_active,
+                sp.last_seen_at,
                 sp.department_id,
                 d.name as department_name,
                 d.code as department_code,
@@ -120,6 +138,7 @@ class DirectoryController
         foreach ($staffList as &$member) {
             $member['unread_dm_count'] = (int)$member['unread_dm_count'];
             $member['has_dm_history'] = !empty($member['last_dm_at']);
+            $member['is_active'] = (bool)($member['is_active'] ?? true);
         }
 
         return [
@@ -498,18 +517,33 @@ class DirectoryController
             return ['success' => false, 'error' => 'Staff profile not found.'];
         }
 
+        $firstName = isset($input['first_name']) && trim((string)$input['first_name']) !== '' ? trim((string)$input['first_name']) : $existing['first_name'];
+        $lastName = isset($input['last_name']) && trim((string)$input['last_name']) !== '' ? trim((string)$input['last_name']) : $existing['last_name'];
         $designation = isset($input['designation']) ? trim((string)$input['designation']) : $existing['designation'];
+        $staffType = isset($input['staff_type']) && in_array($input['staff_type'], ['Teaching', 'Non-Teaching', 'Adjunct'], true) ? $input['staff_type'] : $existing['staff_type'];
+        $phone = array_key_exists('phone', $input) ? (trim((string)$input['phone']) ?: null) : $existing['phone'];
+        $officeRoom = array_key_exists('office_room', $input) ? (trim((string)$input['office_room']) ?: null) : $existing['office_room'];
         $departmentId = array_key_exists('department_id', $input) ? ($input['department_id'] ?: null) : $existing['department_id'];
         $isActive = array_key_exists('is_active', $input) ? (bool)$input['is_active'] : (bool)$existing['is_active'];
 
         Database::execute("
             UPDATE staff_profiles
-            SET designation = :designation,
+            SET first_name = :first_name,
+                last_name = :last_name,
+                designation = :designation,
+                staff_type = :staff_type,
+                phone = :phone,
+                office_room = :office_room,
                 department_id = :department_id,
                 is_active = :is_active
             WHERE id = :id
         ", [
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             'designation' => $designation,
+            'staff_type' => $staffType,
+            'phone' => $phone,
+            'office_room' => $officeRoom,
             'department_id' => $departmentId,
             'is_active' => $isActive ? 'TRUE' : 'FALSE',
             'id' => $targetStaffId
@@ -559,5 +593,223 @@ class DirectoryController
         ]);
 
         return ['success' => true, 'message' => 'Staff password has been reset.'];
+    }
+
+    /**
+     * POST /api/staff/me/avatar
+     * Upload a real profile headshot (base64 image, max 3 MB)
+     */
+    public function uploadAvatar(array $params, array $input, array $currentStaff): array
+    {
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $base64 = (string)($input['base64_data'] ?? '');
+        $fileName = basename((string)($input['file_name'] ?? 'avatar.jpg'));
+
+        if ($base64 === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Image data is required.'];
+        }
+
+        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Only PNG, JPG, JPEG, or WEBP photos are allowed.'];
+        }
+
+        $raw = base64_decode($base64, true);
+        if ($raw === false || strlen($raw) === 0) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Invalid image data.'];
+        }
+        if (strlen($raw) > 3 * 1024 * 1024) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Profile photo must be 3 MB or smaller.'];
+        }
+
+        $appConfig = require __DIR__ . '/../../config/app.php';
+        $avatarDir = rtrim($appConfig['upload_dir'], '/\\') . '/avatars';
+        if (!is_dir($avatarDir)) {
+            mkdir($avatarDir, 0755, true);
+        }
+
+        $uniqueName = 'avatar_' . substr(preg_replace('/[^a-zA-Z0-9]/', '', $staffId), 0, 12) . '_' . time() . '.' . $ext;
+        file_put_contents($avatarDir . '/' . $uniqueName, $raw);
+        $avatarUrl = '/uploads/avatars/' . $uniqueName;
+
+        Database::execute("UPDATE staff_profiles SET avatar_url = :url WHERE id = :id", [
+            'url' => $avatarUrl,
+            'id' => $staffId
+        ]);
+
+        return [
+            'success' => true,
+            'avatar_url' => $avatarUrl,
+            'message' => 'Profile photo updated.'
+        ];
+    }
+
+    /**
+     * POST /api/staff/heartbeat
+     * Auto-presence heartbeat: records last_seen_at and marks Offline users back Online
+     */
+    public function heartbeat(array $params, array $input, array $currentStaff): array
+    {
+        self::ensurePresenceSchema();
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $away = !empty($input['away']);
+
+        Database::execute("UPDATE staff_profiles SET last_seen_at = NOW() WHERE id = :id", ['id' => $staffId]);
+
+        $currentStatus = (string)($currentStaff['status'] ?? 'Online');
+        if (!$away && $currentStatus === 'Offline') {
+            Database::execute("UPDATE staff_profiles SET status = 'Online' WHERE id = :id", ['id' => $staffId]);
+            EventBroadcaster::broadcastStatusChange($staffId, 'Online');
+            $currentStatus = 'Online';
+        } elseif ($away && $currentStatus === 'Online') {
+            Database::execute("UPDATE staff_profiles SET status = 'Offline' WHERE id = :id", ['id' => $staffId]);
+            EventBroadcaster::broadcastStatusChange($staffId, 'Offline');
+            $currentStatus = 'Offline';
+        }
+
+        return ['success' => true, 'status' => $currentStatus];
+    }
+
+    /**
+     * POST /api/staff/bulk-import
+     * Bulk onboard staff from parsed CSV rows
+     */
+    public function bulkImport(array $params, array $input, array $currentStaff): array
+    {
+        if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, HODs, Registrars, or SuperAdmins can bulk-import staff.'];
+        }
+
+        $rows = is_array($input['rows'] ?? null) ? $input['rows'] : [];
+        if (empty($rows)) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'No staff rows provided for import.'];
+        }
+        if (count($rows) > 200) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Please import at most 200 staff rows at a time.'];
+        }
+
+        $deptRows = Database::fetchAll("SELECT id, UPPER(code) as code FROM departments");
+        $deptMap = [];
+        foreach ($deptRows as $d) {
+            $deptMap[$d['code']] = $d['id'];
+        }
+
+        $created = 0;
+        $skipped = 0;
+        $errors = [];
+
+        foreach ($rows as $idx => $row) {
+            $rowNum = $idx + 1;
+            $deptCode = strtoupper(trim((string)($row['department_code'] ?? '')));
+            $rowInput = [
+                'first_name' => $row['first_name'] ?? '',
+                'last_name' => $row['last_name'] ?? '',
+                'email' => $row['email'] ?? '',
+                'payroll_number' => $row['payroll_number'] ?? '',
+                'password' => !empty($row['password']) ? $row['password'] : 'Campus@2026',
+                'role' => $row['role'] ?? 'LECTURER',
+                'department_id' => $deptMap[$deptCode] ?? ($currentStaff['department_id'] ?? null),
+                'designation' => $row['designation'] ?? 'Lecturer',
+                'staff_type' => $row['staff_type'] ?? 'Teaching',
+                'phone' => $row['phone'] ?? '',
+                'office_room' => $row['office_room'] ?? ''
+            ];
+
+            $res = $this->storeStaff([], $rowInput, $currentStaff);
+            if (!empty($res['success'])) {
+                $created++;
+            } else {
+                $skipped++;
+                $errors[] = "Row {$rowNum} (" . ($row['payroll_number'] ?? $row['email'] ?? '?') . "): " . ($res['error'] ?? 'Invalid row');
+            }
+        }
+
+        http_response_code(200);
+        return [
+            'success' => true,
+            'created_count' => $created,
+            'skipped_count' => $skipped,
+            'errors' => array_slice($errors, 0, 20),
+            'message' => "Imported {$created} staff account(s)" . ($skipped > 0 ? " ({$skipped} skipped)." : '.')
+        ];
+    }
+
+    /**
+     * PUT /api/departments/{id}
+     * Edit department details & assign HOD
+     */
+    public function updateDepartment(array $params, array $input, array $currentStaff): array
+    {
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can edit departments.'];
+        }
+
+        $deptId = $params['id'];
+        $existing = Database::fetchOne("SELECT * FROM departments WHERE id = :id", ['id' => $deptId]);
+        if (!$existing) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Department not found.'];
+        }
+
+        $name = isset($input['name']) && trim((string)$input['name']) !== '' ? trim((string)$input['name']) : $existing['name'];
+        $code = isset($input['code']) && trim((string)$input['code']) !== '' ? strtoupper(trim((string)$input['code'])) : $existing['code'];
+        $description = array_key_exists('description', $input) ? (trim((string)$input['description']) ?: null) : $existing['description'];
+        $hodId = array_key_exists('hod_id', $input) ? ($input['hod_id'] ?: null) : $existing['hod_id'];
+
+        $dup = Database::fetchOne("SELECT id FROM departments WHERE UPPER(code) = UPPER(:code) AND id <> :id", [
+            'code' => $code,
+            'id' => $deptId
+        ]);
+        if ($dup) {
+            http_response_code(409);
+            return ['success' => false, 'error' => "Department code '{$code}' is already in use."];
+        }
+
+        Database::execute("
+            UPDATE departments
+            SET name = :name, code = :code, description = :description, hod_id = :hod_id
+            WHERE id = :id
+        ", [
+            'name' => $name,
+            'code' => $code,
+            'description' => $description,
+            'hod_id' => $hodId,
+            'id' => $deptId
+        ]);
+
+        return ['success' => true, 'message' => "Department '{$name}' updated successfully."];
+    }
+
+    /**
+     * DELETE /api/departments/{id}
+     * Delete a department if it has no assigned staff
+     */
+    public function deleteDepartment(array $params, array $input, array $currentStaff): array
+    {
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can delete departments.'];
+        }
+
+        $deptId = $params['id'];
+        $staffCount = (int)(Database::fetchOne("SELECT COUNT(*) as cnt FROM staff_profiles WHERE department_id = :id AND is_active = TRUE", ['id' => $deptId])['cnt'] ?? 0);
+        if ($staffCount > 0) {
+            http_response_code(422);
+            return ['success' => false, 'error' => "Cannot delete department while {$staffCount} active staff member(s) are assigned to it. Reassign them first."];
+        }
+
+        Database::execute("UPDATE staff_profiles SET department_id = NULL WHERE department_id = :id", ['id' => $deptId]);
+        Database::execute("UPDATE channels SET department_id = NULL WHERE department_id = :id", ['id' => $deptId]);
+        Database::execute("DELETE FROM departments WHERE id = :id", ['id' => $deptId]);
+
+        return ['success' => true, 'message' => 'Department deleted successfully.'];
     }
 }

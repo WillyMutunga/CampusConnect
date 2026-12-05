@@ -62,6 +62,7 @@ class MessageController
 
         $attachmentsByMsg = [];
         foreach ($attachments as $att) {
+            $att['download_url'] = '/api/attachments/' . $att['id'];
             $attachmentsByMsg[$att['message_id']][] = $att;
         }
 
@@ -382,19 +383,54 @@ class MessageController
         // Broadcast real-time event
         EventBroadcaster::broadcastMessage($fullMsg);
 
-        // Dispatch background Web Push to channel members (excluding sender)
+        // Dispatch background Web Push to channel members (excluding sender), prioritizing @mentioned staff
         $recipientRows = Database::fetchAll("
-            SELECT staff_id FROM channel_members
-            WHERE channel_id = :cid AND staff_id <> :sid
+            SELECT cm.staff_id, sp.first_name, sp.last_name, sp.payroll_number
+            FROM channel_members cm
+            JOIN staff_profiles sp ON sp.id = cm.staff_id
+            WHERE cm.channel_id = :cid AND cm.staff_id <> :sid
         ", [
             'cid' => $channelId,
             'sid' => $staffId
         ]);
-        $recipientIds = array_column($recipientRows, 'staff_id');
-        if (!empty($recipientIds)) {
-            $senderName = trim($fullMsg['sender_first_name'] . ' ' . $fullMsg['sender_last_name']);
-            $preview = $content !== '' ? mb_substr($content, 0, 140) : 'Sent an attachment';
-            WebPushService::sendToStaffIds($recipientIds, [
+        $mentionedIds = [];
+        $otherIds = [];
+        $lowerContent = strtolower($content);
+        $mentionAll = (strpos($lowerContent, '@all') !== false || strpos($lowerContent, '@channel') !== false);
+
+        foreach ($recipientRows as $r) {
+            $firstTag = '@' . strtolower((string)$r['first_name']);
+            $fullTag = '@' . strtolower(trim($r['first_name'] . ' ' . $r['last_name']));
+            $payTag = '@' . strtolower((string)$r['payroll_number']);
+            if (
+                $mentionAll ||
+                ($firstTag !== '@' && strpos($lowerContent, $firstTag) !== false) ||
+                strpos($lowerContent, $fullTag) !== false ||
+                ($payTag !== '@' && strpos($lowerContent, $payTag) !== false)
+            ) {
+                $mentionedIds[] = $r['staff_id'];
+            } else {
+                $otherIds[] = $r['staff_id'];
+            }
+        }
+
+        $senderName = trim($fullMsg['sender_first_name'] . ' ' . $fullMsg['sender_last_name']);
+        $preview = $content !== '' ? mb_substr($content, 0, 140) : 'Sent an attachment';
+
+        if (!empty($mentionedIds)) {
+            WebPushService::sendToStaffIds($mentionedIds, [
+                'title' => "{$senderName} mentioned you in #{$channel['name']}",
+                'body' => $preview,
+                'tag' => "msg-{$messageId}",
+                'kind' => 'mention',
+                'urgent' => true,
+                'target_type' => 'channel',
+                'target_id' => $channelId,
+                'url' => "/?channel={$channelId}"
+            ]);
+        }
+        if (!empty($otherIds)) {
+            WebPushService::sendToStaffIds($otherIds, [
                 'title' => $isOfficial
                     ? "Official Circular ({$memoRef})"
                     : "#{$channel['name']} — {$senderName}",
@@ -986,8 +1022,189 @@ class MessageController
     private const MAX_ATTACHMENT_BYTES = 10485760; // 10 MB
     private const ALLOWED_EXTENSIONS = [
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
-        'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp'
+        'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp',
+        'webm', 'ogg', 'mp3', 'm4a', 'wav'
     ];
+
+    /**
+     * POST /api/messages/{id}/forward
+     * Forward an existing message (and its attachments) to another accessible channel or colleague DM
+     */
+    public function forward(array $params, array $input, array $currentStaff): array
+    {
+        self::ensureExtendedSchema();
+        $sourceId = $params['id'];
+        $targetType = (string)($input['target_type'] ?? '');
+        $targetId = trim((string)($input['target_id'] ?? ''));
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        if (!in_array($targetType, ['channel', 'dm'], true) || $targetId === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Valid target_type (channel or dm) and target_id are required.'];
+        }
+
+        $source = Database::fetchOne("
+            SELECT m.*, sp.first_name || ' ' || sp.last_name as orig_sender_name
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            WHERE m.id = :id
+        ", ['id' => $sourceId]);
+
+        if (!$source) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Original message not found.'];
+        }
+
+        // Verify caller can access source message
+        if (!empty($source['channel_id'])) {
+            if (!ChannelController::canAccessChannel($source['channel_id'], $currentStaff)) {
+                http_response_code(403);
+                return ['success' => false, 'error' => 'You do not have access to the original message.'];
+            }
+        } elseif ($source['sender_id'] !== $currentStaffId && $source['recipient_id'] !== $currentStaffId) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'You do not have access to the original direct message.'];
+        }
+
+        $sourceAttachments = Database::fetchAll("
+            SELECT file_name, file_url, file_size, mime_type
+            FROM message_attachments
+            WHERE message_id = :mid
+        ", ['mid' => $sourceId]);
+
+        $fwdContent = $source['content'] !== ''
+            ? "↪ Forwarded from {$source['orig_sender_name']}:\n{$source['content']}"
+            : "↪ Forwarded attachment from {$source['orig_sender_name']}";
+
+        $payload = [
+            'content' => $fwdContent,
+            'attachments' => $sourceAttachments
+        ];
+
+        if ($targetType === 'channel') {
+            return $this->store(['id' => $targetId], $payload, $currentStaff);
+        }
+        return $this->sendDirectMessage(['staffId' => $targetId], $payload, $currentStaff);
+    }
+
+    /**
+     * POST /api/typing
+     * Broadcast lightweight typing indicator to channel members or DM peer
+     */
+    public function typing(array $params, array $input, array $currentStaff): array
+    {
+        $targetType = (string)($input['target_type'] ?? '');
+        $targetId = trim((string)($input['target_id'] ?? ''));
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $senderName = trim(($currentStaff['first_name'] ?? '') . ' ' . ($currentStaff['last_name'] ?? ''));
+
+        if ($targetType === 'channel' && $targetId !== '') {
+            if (!ChannelController::canAccessChannel($targetId, $currentStaff)) {
+                http_response_code(403);
+                return ['success' => false, 'error' => 'Access denied'];
+            }
+            EventBroadcaster::dispatch('typing.indicator', [
+                'target_type' => 'channel',
+                'channel_id' => $targetId,
+                'staff_id' => $currentStaffId,
+                'staff_name' => $senderName
+            ]);
+            return ['success' => true];
+        }
+
+        if ($targetType === 'dm' && $targetId !== '') {
+            EventBroadcaster::dispatch('typing.indicator', [
+                'target_type' => 'dm',
+                'staff_id' => $currentStaffId,
+                'staff_name' => $senderName
+            ], $targetId);
+            return ['success' => true];
+        }
+
+        http_response_code(422);
+        return ['success' => false, 'error' => 'Invalid typing target'];
+    }
+
+    /**
+     * GET /api/attachments/{id}
+     * Authenticated, permission-checked file download/inline preview
+     */
+    public function downloadAttachment(array $params, array $input, ?array $currentStaff): void
+    {
+        // Support Bearer header OR ?token= query param for <img>, <audio>, and <a download>
+        if (!$currentStaff && !empty($_GET['token'])) {
+            $payload = \CampusConnect\Auth\JWT::verify((string)$_GET['token']);
+            if ($payload && !empty($payload['staff_id'])) {
+                $currentStaff = Database::fetchOne("
+                    SELECT sp.*, u.email, u.role as user_role
+                    FROM staff_profiles sp
+                    JOIN users u ON u.id = sp.user_id
+                    WHERE sp.id = :sid AND sp.is_active = TRUE
+                ", ['sid' => $payload['staff_id']]);
+            }
+        }
+
+        if (!$currentStaff) {
+            http_response_code(401);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'Authentication required to download attachments.']);
+            exit;
+        }
+
+        $attId = $params['id'];
+        $att = Database::fetchOne("
+            SELECT ma.*, m.channel_id, m.sender_id, m.recipient_id
+            FROM message_attachments ma
+            JOIN messages m ON m.id = ma.message_id
+            WHERE ma.id = :id
+        ", ['id' => $attId]);
+
+        if (!$att) {
+            http_response_code(404);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'Attachment not found.']);
+            exit;
+        }
+
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        if (!empty($att['channel_id'])) {
+            if (!ChannelController::canAccessChannel($att['channel_id'], $currentStaff)) {
+                http_response_code(403);
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'error' => 'Access denied to this attachment.']);
+                exit;
+            }
+        } elseif ($att['sender_id'] !== $staffId && $att['recipient_id'] !== $staffId && ($currentStaff['user_role'] ?? '') !== 'SUPER_ADMIN') {
+            http_response_code(403);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'Access denied to this attachment.']);
+            exit;
+        }
+
+        $appConfig = require __DIR__ . '/../../config/app.php';
+        $uploadDir = rtrim($appConfig['upload_dir'], '/\\');
+        $fileNameOnDisk = basename((string)$att['file_url']);
+        $fullPath = $uploadDir . DIRECTORY_SEPARATOR . $fileNameOnDisk;
+
+        if (!is_file($fullPath)) {
+            http_response_code(404);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'File not found on server storage.']);
+            exit;
+        }
+
+        $mime = $att['mime_type'] ?: 'application/octet-stream';
+        $safeDownloadName = preg_replace('/[^a-zA-Z0-9_\.\- ]/', '_', (string)$att['file_name']);
+        $isInline = str_starts_with($mime, 'image/') || str_starts_with($mime, 'audio/') || $mime === 'application/pdf';
+        $disposition = (!empty($_GET['download']) || !$isInline) ? 'attachment' : 'inline';
+
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($fullPath));
+        header('Content-Disposition: ' . $disposition . '; filename="' . $safeDownloadName . '"');
+        header('Cache-Control: private, max-age=3600');
+        readfile($fullPath);
+        exit;
+    }
 
     /**
      * Validate uploaded attachments against allowlisted extensions and size limits

@@ -15,7 +15,9 @@ import {
   MessageSquare,
   UserPlus,
   X,
-  Search
+  Search,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 
 export default function RightPanel({
@@ -26,18 +28,24 @@ export default function RightPanel({
   onSelectStaff,
   onAddChannelMembers,
   onRemoveChannelMember,
+  onUpdateChannel,
+  onDeleteChannel,
   staffDirectory = [],
   channelMembers = [],
   filesRefreshKey = 0,
   onClose
 }) {
-  const { staff, permissions } = useAuth();
+  const { staff, token, permissions } = useAuth();
   const [channelFiles, setChannelFiles] = useState([]);
   const [activeTab, setActiveTab] = useState('context'); // 'context' | 'alerts' | 'files'
   const [checkingOutId, setCheckingOutId] = useState(null);
   const [showAddMembers, setShowAddMembers] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [addingMemberId, setAddingMemberId] = useState(null);
+  const [isEditingChannel, setIsEditingChannel] = useState(false);
+  const [editChanName, setEditChanName] = useState('');
+  const [editChanDesc, setEditChanDesc] = useState('');
+  const [savingChan, setSavingChan] = useState(false);
 
   const isChannel = target?.type === 'channel';
   const isSecurityDesk = permissions?.is_security_desk;
@@ -61,10 +69,11 @@ export default function RightPanel({
     );
   });
 
-  // Reset inline picker when switching channels
+  // Reset inline picker & edit mode when switching channels
   useEffect(() => {
     setShowAddMembers(false);
     setMemberSearch('');
+    setIsEditingChannel(false);
   }, [target?.id]);
 
   // Reset to context tab if switching from channel to DM while on 'files'
@@ -162,14 +171,99 @@ export default function RightPanel({
             {isChannel ? (
               <div className="space-y-4">
                 <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <div className="flex items-center space-x-2 text-indigo-700 dark:text-blue-400 mb-1">
-                    <Building2 className="w-4 h-4" />
-                    <span className="text-[11px] uppercase font-bold tracking-wider">Channel Context</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center space-x-2 text-indigo-700 dark:text-blue-400">
+                      <Building2 className="w-4 h-4" />
+                      <span className="text-[11px] uppercase font-bold tracking-wider">Channel Context</span>
+                    </div>
+                    {canManageMembers && !isEditingChannel && (
+                      <div className="flex items-center space-x-1">
+                        <button
+                          type="button"
+                          title="Edit channel name & description"
+                          onClick={() => {
+                            setEditChanName(target?.data?.name || '');
+                            setEditChanDesc(target?.data?.description || '');
+                            setIsEditingChannel(true);
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Archive / delete channel"
+                          onClick={() => {
+                            if (window.confirm(`Archive channel "#${target?.data?.name}"? It will be hidden from all members.`)) {
+                              onDeleteChannel?.(target.id);
+                            }
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">#{target?.data?.name}</h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    {target?.data?.description}
-                  </p>
+
+                  {isEditingChannel ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!editChanName.trim() || !onUpdateChannel) return;
+                        setSavingChan(true);
+                        try {
+                          await onUpdateChannel(target.id, {
+                            name: editChanName.trim(),
+                            description: editChanDesc.trim()
+                          });
+                          setIsEditingChannel(false);
+                        } finally {
+                          setSavingChan(false);
+                        }
+                      }}
+                      className="space-y-2 mt-2"
+                    >
+                      <input
+                        type="text"
+                        required
+                        value={editChanName}
+                        onChange={(e) => setEditChanName(e.target.value)}
+                        placeholder="Channel name"
+                        className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md px-2 py-1.5 text-base sm:text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                      />
+                      <textarea
+                        rows={2}
+                        value={editChanDesc}
+                        onChange={(e) => setEditChanDesc(e.target.value)}
+                        placeholder="Channel description..."
+                        className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md px-2 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600 resize-none"
+                      />
+                      <div className="flex justify-end space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingChannel(false)}
+                          className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingChan}
+                          className="px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold"
+                        >
+                          {savingChan ? 'Saving...' : 'Save'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">#{target?.data?.name}</h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                        {target?.data?.description}
+                      </p>
+                    </>
+                  )}
                   <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                     <span>Type: <strong className="text-slate-800 dark:text-slate-200">{target?.data?.type}</strong></span>
                     <span>Members: <strong className="text-slate-800 dark:text-slate-200">{channelMembers.length || target?.data?.member_count || 0}</strong></span>
@@ -482,10 +576,14 @@ export default function RightPanel({
                 No documents or circular attachments uploaded to this channel yet.
               </div>
             ) : (
-              channelFiles.map((file) => (
+              channelFiles.map((file) => {
+                const secureHref = file.download_url
+                  ? `${file.download_url}?token=${encodeURIComponent(token || '')}&download=1`
+                  : file.file_url;
+                return (
                 <a
                   key={file.id}
-                  href={file.file_url}
+                  href={secureHref}
                   target="_blank"
                   rel="noreferrer"
                   download={file.file_name}
@@ -503,7 +601,8 @@ export default function RightPanel({
                     <Download className="w-4 h-4 text-slate-400 group-hover:text-indigo-700 dark:group-hover:text-white flex-shrink-0" />
                   </div>
                 </a>
-              ))
+                );
+              })
             )}
           </div>
         )}

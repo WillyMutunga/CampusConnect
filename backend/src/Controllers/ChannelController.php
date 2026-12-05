@@ -279,6 +279,106 @@ class ChannelController
     }
 
     /**
+     * PUT /api/channels/{id}
+     * Rename or update description of a channel
+     */
+    public function update(array $params, array $input, array $currentStaff): array
+    {
+        $channelId = $params['id'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        $channel = Database::fetchOne("SELECT * FROM channels WHERE id = :id AND is_archived = FALSE", ['id' => $channelId]);
+        if (!$channel) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Channel not found'];
+        }
+
+        $membership = Database::fetchOne("
+            SELECT role FROM channel_members WHERE channel_id = :cid AND staff_id = :sid
+        ", ['cid' => $channelId, 'sid' => $currentStaffId]);
+
+        $isAllowed = in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'HOD'], true)
+            || ($membership['role'] ?? '') === 'ADMIN'
+            || ($channel['created_by'] === $currentStaffId);
+
+        if (!$isAllowed) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only channel Admins, Deans, or HODs can edit this channel'];
+        }
+
+        $name = isset($input['name']) ? trim((string)$input['name']) : $channel['name'];
+        $description = isset($input['description']) ? trim((string)$input['description']) : (string)($channel['description'] ?? '');
+
+        if ($name === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Channel name cannot be empty'];
+        }
+
+        Database::execute("
+            UPDATE channels
+            SET name = :name, description = :description
+            WHERE id = :id
+        ", [
+            'name' => $name,
+            'description' => $description,
+            'id' => $channelId
+        ]);
+
+        EventBroadcaster::dispatch('channel.updated', [
+            'channel_id' => $channelId,
+            'name' => $name,
+            'description' => $description
+        ]);
+
+        return [
+            'success' => true,
+            'message' => 'Channel updated successfully',
+            'channel' => array_merge($channel, ['name' => $name, 'description' => $description])
+        ];
+    }
+
+    /**
+     * DELETE /api/channels/{id}
+     * Archive (soft-delete) a channel so it no longer appears
+     */
+    public function destroy(array $params, array $input, array $currentStaff): array
+    {
+        $channelId = $params['id'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        $channel = Database::fetchOne("SELECT * FROM channels WHERE id = :id AND is_archived = FALSE", ['id' => $channelId]);
+        if (!$channel) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Channel not found'];
+        }
+
+        $membership = Database::fetchOne("
+            SELECT role FROM channel_members WHERE channel_id = :cid AND staff_id = :sid
+        ", ['cid' => $channelId, 'sid' => $currentStaffId]);
+
+        $isAllowed = in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN'], true)
+            || ($membership['role'] ?? '') === 'ADMIN'
+            || ($channel['created_by'] === $currentStaffId);
+
+        if (!$isAllowed) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only channel Admins, Deans, or SuperAdmins can archive/delete channels'];
+        }
+
+        Database::execute("UPDATE channels SET is_archived = TRUE WHERE id = :id", ['id' => $channelId]);
+
+        EventBroadcaster::dispatch('channel.deleted', [
+            'channel_id' => $channelId,
+            'name' => $channel['name']
+        ]);
+
+        return [
+            'success' => true,
+            'message' => "Channel '#{$channel['name']}' has been archived."
+        ];
+    }
+
+    /**
      * POST /api/channels/{id}/members
      * Invite / add one or more staff members to a channel
      */
@@ -544,6 +644,10 @@ class ChannelController
             WHERE m.channel_id = :channel_id
             ORDER BY ma.uploaded_at DESC
         ", ['channel_id' => $channelId]);
+
+        foreach ($files as &$f) {
+            $f['download_url'] = '/api/attachments/' . $f['id'];
+        }
 
         return ['success' => true, 'files' => $files];
     }

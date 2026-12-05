@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api';
-import { User, KeyRound, X, CheckCircle2, AlertCircle } from 'lucide-react';
+import { User, KeyRound, X, CheckCircle2, AlertCircle, Camera } from 'lucide-react';
 
 export default function ProfileSettingsModal({ isOpen, onClose }) {
   const { staff, setStaff } = useAuth();
@@ -20,8 +20,10 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const photoInputRef = useRef(null);
 
   useEffect(() => {
     if (isOpen && staff) {
@@ -39,6 +41,42 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
   }, [isOpen, staff]);
 
   if (!isOpen) return null;
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) {
+      setError('Profile photo must be 3 MB or smaller.');
+      return;
+    }
+    setError('');
+    setSuccessMsg('');
+    setUploadingPhoto(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64Data = String(reader.result || '').split(',')[1];
+        const res = await apiClient.post('/staff/me/avatar', {
+          file_name: file.name,
+          mime_type: file.type || 'image/jpeg',
+          base64_data: base64Data
+        });
+        if (res.data?.success && res.data.avatar_url) {
+          setAvatarUrl(res.data.avatar_url);
+          const merged = { ...staff, avatar_url: res.data.avatar_url };
+          setStaff(merged);
+          localStorage.setItem('campus_staff', JSON.stringify(merged));
+          setSuccessMsg('Profile photo uploaded successfully!');
+        }
+      } catch (err) {
+        setError(err.response?.data?.error || 'Failed to upload profile photo.');
+      } finally {
+        setUploadingPhoto(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -172,6 +210,35 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
 
           {tab === 'profile' ? (
             <form onSubmit={handleSaveProfile} className="space-y-3">
+              {/* Profile Photo Upload */}
+              <div className="flex items-center space-x-3 p-2.5 rounded-xl bg-zinc-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <img
+                  src={avatarUrl || staff?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                  alt=""
+                  className="w-12 h-12 rounded-full object-cover ring-2 ring-indigo-200 dark:ring-slate-700 flex-shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-slate-800 dark:text-slate-100">Profile Photo</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">JPG, PNG or WEBP (max 3 MB)</div>
+                </div>
+                <input
+                  type="file"
+                  ref={photoInputRef}
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex-shrink-0 disabled:opacity-50"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Upload'}</span>
+                </button>
+              </div>
+
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Office Room</label>
                 <input
@@ -179,7 +246,7 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
                   value={officeRoom}
                   onChange={(e) => setOfficeRoom(e.target.value)}
                   placeholder="e.g. Tech Complex, Block A, Room 204"
-                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                 />
               </div>
 

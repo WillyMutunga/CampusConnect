@@ -49,6 +49,8 @@ $router = new Router();
 // ============================================================================
 $router->post('/api/auth/login', [AuthController::class, 'login'], false);
 $router->get('/api/auth/demo-accounts', [AuthController::class, 'demoAccounts'], false);
+$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], false);
+$router->post('/api/auth/reset-password-confirm', [AuthController::class, 'resetPasswordConfirm'], false);
 $router->get('/api/auth/me', [AuthController::class, 'me'], true);
 $router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], true);
 
@@ -58,6 +60,8 @@ $router->post('/api/auth/change-password', [AuthController::class, 'changePasswo
 $router->get('/api/channels', [ChannelController::class, 'index'], true);
 $router->post('/api/channels', [ChannelController::class, 'store'], true);
 $router->get('/api/channels/{id}', [ChannelController::class, 'show'], true);
+$router->put('/api/channels/{id}', [ChannelController::class, 'update'], true);
+$router->delete('/api/channels/{id}', [ChannelController::class, 'destroy'], true);
 $router->post('/api/channels/{id}/join', [ChannelController::class, 'join'], true);
 $router->post('/api/channels/{id}/leave', [ChannelController::class, 'leave'], true);
 $router->post('/api/channels/{id}/members', [ChannelController::class, 'addMembers'], true);
@@ -80,17 +84,25 @@ $router->delete('/api/messages/{id}', [MessageController::class, 'destroy'], tru
 $router->post('/api/messages/{id}/pin', [MessageController::class, 'togglePin'], true);
 $router->post('/api/messages/{id}/reactions', [MessageController::class, 'toggleReaction'], true);
 $router->post('/api/messages/{id}/acknowledge', [MessageController::class, 'acknowledge'], true);
+$router->post('/api/messages/{id}/forward', [MessageController::class, 'forward'], true);
+$router->post('/api/typing', [MessageController::class, 'typing'], true);
+$router->get('/api/attachments/{id}', [MessageController::class, 'downloadAttachment'], false);
 
 // ============================================================================
 // 4. DIRECTORY & PRESENCE
 // ============================================================================
 $router->get('/api/staff', [DirectoryController::class, 'index'], true);
 $router->post('/api/staff', [DirectoryController::class, 'storeStaff'], true);
+$router->post('/api/staff/bulk-import', [DirectoryController::class, 'bulkImport'], true);
+$router->post('/api/staff/heartbeat', [DirectoryController::class, 'heartbeat'], true);
+$router->post('/api/staff/me/avatar', [DirectoryController::class, 'uploadAvatar'], true);
 $router->put('/api/staff/me', [DirectoryController::class, 'updateMyProfile'], true);
 $router->put('/api/staff/{id}', [DirectoryController::class, 'updateStaff'], true);
 $router->post('/api/staff/{id}/reset-password', [DirectoryController::class, 'resetPassword'], true);
 $router->get('/api/departments', [DirectoryController::class, 'departments'], true);
 $router->post('/api/departments', [DirectoryController::class, 'storeDepartment'], true);
+$router->put('/api/departments/{id}', [DirectoryController::class, 'updateDepartment'], true);
+$router->delete('/api/departments/{id}', [DirectoryController::class, 'deleteDepartment'], true);
 $router->post('/api/staff/status', [DirectoryController::class, 'updateStatus'], true);
 
 // ============================================================================

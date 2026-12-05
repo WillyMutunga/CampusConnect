@@ -24,7 +24,9 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
-  X
+  X,
+  Forward,
+  Mic
 } from 'lucide-react';
 
 const COMMON_EMOJIS = ['👍', '👏', '🎓', '📌', '💡', '✅', '🏛️'];
@@ -32,6 +34,41 @@ const COMMON_EMOJIS = ['👍', '👏', '🎓', '📌', '💡', '✅', '🏛️']
 function isImageAttachment(mimeType = '', fileName = '') {
   if (mimeType.startsWith('image/')) return true;
   return /\.(png|jpe?g|webp|gif)$/i.test(fileName);
+}
+
+function isAudioAttachment(mimeType = '', fileName = '') {
+  if (mimeType.startsWith('audio/')) return true;
+  return /\.(webm|ogg|mp3|m4a|wav)$/i.test(fileName);
+}
+
+function getDateDividerLabel(isoDate) {
+  if (!isoDate) return '';
+  const d = new Date(isoDate);
+  const now = new Date();
+  const todayStr = now.toDateString();
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === todayStr) return 'Today';
+  if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+}
+
+function renderFormattedText(text = '') {
+  if (!text) return null;
+  const parts = text.split(/(@[A-Za-z0-9_.-]+)/g);
+  return parts.map((part, idx) => {
+    if (/^@[A-Za-z0-9_.-]+$/.test(part)) {
+      return (
+        <span
+          key={idx}
+          className="px-1 py-0.5 rounded bg-indigo-100 dark:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 font-semibold"
+        >
+          {part}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 export default function MessageStream({
@@ -54,9 +91,11 @@ export default function MessageStream({
   onReplyToMessage,
   onEditMessage,
   onDeleteMessage,
-  onAcknowledgeMemo
+  onAcknowledgeMemo,
+  onForwardMessage,
+  typingUsers = []
 }) {
-  const { staff } = useAuth();
+  const { staff, token } = useAuth();
   const bottomRef = useRef(null);
   const prevLenRef = useRef(0);
   const [activeEmojiPickerMsgId, setActiveEmojiPickerMsgId] = useState(null);
@@ -136,6 +175,13 @@ export default function MessageStream({
     setEditDraft('');
   };
 
+  const getSecureFileUrl = (file, forceDownload = false) => {
+    if (file?.download_url && token) {
+      return `${file.download_url}?token=${encodeURIComponent(token)}${forceDownload ? '&download=1' : ''}`;
+    }
+    return file?.file_url || '#';
+  };
+
   const isChannel = target?.type === 'channel';
   const channelData = isChannel ? target?.data : null;
 
@@ -152,7 +198,7 @@ export default function MessageStream({
             <span className="font-semibold truncate">{lightboxImage.file_name}</span>
             <div className="flex items-center space-x-2">
               <a
-                href={lightboxImage.file_url}
+                href={getSecureFileUrl(lightboxImage, true)}
                 download={lightboxImage.file_name}
                 onClick={(e) => e.stopPropagation()}
                 className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 flex items-center space-x-1"
@@ -169,7 +215,7 @@ export default function MessageStream({
             </div>
           </div>
           <img
-            src={lightboxImage.file_url}
+            src={getSecureFileUrl(lightboxImage, false)}
             alt={lightboxImage.file_name}
             onClick={(e) => e.stopPropagation()}
             className="max-h-[82vh] max-w-full rounded-xl shadow-2xl object-contain"
@@ -343,7 +389,19 @@ export default function MessageStream({
             </p>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, idx) => {
+            const prevMsg = idx > 0 ? messages[idx - 1] : null;
+            const curDay = msg.created_at ? new Date(msg.created_at).toDateString() : '';
+            const prevDay = prevMsg?.created_at ? new Date(prevMsg.created_at).toDateString() : '';
+            const showDateDivider = curDay && curDay !== prevDay;
+            const dateDivider = showDateDivider ? (
+              <div className="flex items-center justify-center my-2">
+                <span className="px-3 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 shadow-sm">
+                  {getDateDividerLabel(msg.created_at)}
+                </span>
+              </div>
+            ) : null;
+
             const isOfficial = Boolean(msg.is_official_memo);
             const isGateAlert = msg.message_type === 'GATE_ALERT';
             const isMine = msg.sender_id === staff?.id;
@@ -353,8 +411,9 @@ export default function MessageStream({
             // System Visitor Notification Card (Gate Desk)
             if (isGateAlert) {
               return (
+                <React.Fragment key={msg.id}>
+                {dateDivider}
                 <div
-                  key={msg.id}
                   className="rounded-xl p-4 bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-500/40 shadow-sm"
                 >
                   <div className="flex items-center justify-between flex-wrap gap-2 pb-2 mb-2 border-b border-amber-200/80 dark:border-amber-500/20">
@@ -384,23 +443,26 @@ export default function MessageStream({
                     Logged by: <strong className="text-slate-800 dark:text-slate-200">{msg.sender_first_name} {msg.sender_last_name}</strong> ({msg.sender_designation})
                   </div>
                 </div>
+                </React.Fragment>
               );
             }
 
             const imageFiles = (msg.attachments || []).filter((f) => isImageAttachment(f.mime_type, f.file_name));
-            const docFiles = (msg.attachments || []).filter((f) => !isImageAttachment(f.mime_type, f.file_name));
+            const audioFiles = (msg.attachments || []).filter((f) => isAudioAttachment(f.mime_type, f.file_name));
+            const docFiles = (msg.attachments || []).filter((f) => !isImageAttachment(f.mime_type, f.file_name) && !isAudioAttachment(f.mime_type, f.file_name));
             const isMobileSelected = selectedMsgId === msg.id;
 
             const handleMessageTap = (e) => {
-              if (e.target.closest('button, a, textarea, input')) return;
+              if (e.target.closest('button, a, textarea, input, audio')) return;
               if (typeof window !== 'undefined' && window.innerWidth < 640) {
                 setSelectedMsgId((prev) => (prev === msg.id ? null : msg.id));
               }
             };
 
             return (
+              <React.Fragment key={msg.id}>
+              {dateDivider}
               <div
-                key={msg.id}
                 onClick={handleMessageTap}
                 className={`group relative rounded-xl transition-all ${
                   isOfficial
@@ -533,7 +595,29 @@ export default function MessageStream({
                               : ''
                           }`}
                         >
-                          {msg.content}
+                          {renderFormattedText(msg.content)}
+                        </div>
+                      )}
+
+                      {/* Inline Voice Notes / Audio Clips */}
+                      {audioFiles.length > 0 && (
+                        <div className="mt-2.5 space-y-1.5">
+                          {audioFiles.map((aud) => (
+                            <div
+                              key={aud.id}
+                              className="flex items-center space-x-2 p-2 rounded-xl bg-indigo-50/70 dark:bg-slate-800/80 border border-indigo-200/80 dark:border-slate-700 max-w-sm"
+                            >
+                              <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center flex-shrink-0">
+                                <Mic className="w-3.5 h-3.5" />
+                              </div>
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={getSecureFileUrl(aud, false)}
+                                className="h-8 flex-1 min-w-0"
+                              />
+                            </div>
+                          ))}
                         </div>
                       )}
 
@@ -548,7 +632,7 @@ export default function MessageStream({
                               className="group/img relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-w-xs hover:ring-2 hover:ring-indigo-500 transition-all"
                             >
                               <img
-                                src={img.file_url}
+                                src={getSecureFileUrl(img, false)}
                                 alt={img.file_name}
                                 className="max-h-52 object-cover bg-slate-100 dark:bg-slate-800"
                               />
@@ -566,7 +650,7 @@ export default function MessageStream({
                           {docFiles.map((file) => (
                             <a
                               key={file.id}
-                              href={file.file_url}
+                              href={getSecureFileUrl(file, true)}
                               target="_blank"
                               rel="noreferrer"
                               download={file.file_name}
@@ -675,6 +759,14 @@ export default function MessageStream({
                       <Reply className="w-3.5 h-3.5" />
                     </button>
 
+                    <button
+                      onClick={() => onForwardMessage?.(msg)}
+                      title="Forward message"
+                      className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      <Forward className="w-3.5 h-3.5" />
+                    </button>
+
                     {isMine && !isEditing && (
                       <button
                         onClick={() => startEdit(msg)}
@@ -730,6 +822,18 @@ export default function MessageStream({
                       <span>Reply</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onForwardMessage?.(msg);
+                        setSelectedMsgId(null);
+                      }}
+                      className="flex-1 flex items-center justify-center space-x-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                    >
+                      <Forward className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>Forward</span>
+                    </button>
+
                     {isMine && (
                       <button
                         type="button"
@@ -780,9 +884,27 @@ export default function MessageStream({
                   </div>
                 )}
               </div>
+              </React.Fragment>
             );
           })
         )}
+
+        {/* Live Typing Indicator Strip */}
+        {typingUsers.length > 0 && (
+          <div className="flex items-center space-x-2 px-2 py-1 text-xs text-indigo-700 dark:text-indigo-400 font-medium animate-pulse">
+            <span className="inline-flex space-x-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 opacity-75" />
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 opacity-50" />
+            </span>
+            <span>
+              {typingUsers.length === 1
+                ? `${typingUsers[0]} is typing...`
+                : `${typingUsers.slice(0, 2).join(', ')} are typing...`}
+            </span>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
     </div>

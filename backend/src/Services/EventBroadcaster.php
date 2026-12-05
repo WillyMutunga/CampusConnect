@@ -109,13 +109,21 @@ class EventBroadcaster
             }
 
             // 2. Strict channel event scoping: only users with access to that channel
-            $channelScopedEvents = ['message.created', 'message.pinned', 'message.updated', 'message.deleted', 'memo.acknowledged'];
+            $channelScopedEvents = ['message.created', 'message.pinned', 'message.updated', 'message.deleted', 'memo.acknowledged', 'typing.indicator'];
             if (in_array($eventType, $channelScopedEvents, true) && !empty($data['channel_id']) && $currentStaff) {
                 $cid = (string)$data['channel_id'];
                 if (!array_key_exists($cid, $channelAccessCache)) {
                     $channelAccessCache[$cid] = \CampusConnect\Controllers\ChannelController::canAccessChannel($cid, $currentStaff) !== null;
                 }
                 if (!$channelAccessCache[$cid]) {
+                    continue;
+                }
+            }
+
+            // Skip stale typing indicators (> 8 seconds old)
+            if ($eventType === 'typing.indicator') {
+                $createdTs = strtotime((string)$row['created_at']);
+                if ($createdTs !== false && (time() - $createdTs) > 8) {
                     continue;
                 }
             }

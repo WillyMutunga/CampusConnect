@@ -8,11 +8,13 @@ import {
   FileText, 
   Lock,
   AlertCircle,
-  Reply
+  Reply,
+  Mic,
+  Square
 } from 'lucide-react';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
-const ALLOWED_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp'];
+const ALLOWED_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp', 'webm', 'ogg', 'mp3', 'm4a', 'wav'];
 
 export default function MessageComposer({
   onSendMessage,
@@ -21,7 +23,9 @@ export default function MessageComposer({
   channelType,
   isChannel = true,
   replyingTo = null,
-  onCancelReply
+  onCancelReply,
+  mentionableStaff = [],
+  onTyping
 }) {
   const { staff, permissions } = useAuth();
   const [content, setContent] = useState('');
@@ -32,8 +36,129 @@ export default function MessageComposer({
   const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef(null);
   const mobileTextareaRef = useRef(null);
+  const lastTypingEmitRef = useRef(0);
+
+  // Voice Note Recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
+  const cancelRecordingRef = useRef(false);
 
   const canPostOfficial = permissions?.can_post_official_memo && isChannel;
+
+  // Detect @mention query at end of content (in channels)
+  const mentionMatch = isChannel ? content.match(/(?:^|\s)@([A-Za-z0-9_.-]{0,24})$/) : null;
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
+  const mentionSuggestions = mentionQuery !== null
+    ? [
+        ...('all'.startsWith(mentionQuery) ? [{ id: 'all', tag: 'all', label: '@all (Notify everyone in channel)' }] : []),
+        ...mentionableStaff
+          .filter((s) => s.id !== staff?.id)
+          .filter(
+            (s) =>
+              `${s.first_name} ${s.last_name}`.toLowerCase().includes(mentionQuery) ||
+              (s.payroll_number || '').toLowerCase().includes(mentionQuery)
+          )
+          .slice(0, 6)
+          .map((s) => ({
+            id: s.id,
+            tag: s.first_name,
+            label: `${s.first_name} ${s.last_name}`,
+            sub: s.designation || s.department_code || ''
+          }))
+      ]
+    : [];
+
+  const handleInsertMention = (tag) => {
+    setContent((prev) => prev.replace(/@([A-Za-z0-9_.-]{0,24})$/, `@${tag} `));
+  };
+
+  const handleContentChange = (val) => {
+    setContent(val);
+    const now = Date.now();
+    if (onTyping && val.trim() && now - lastTypingEmitRef.current > 3000) {
+      lastTypingEmitRef.current = now;
+      onTyping();
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    setUploadError('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setUploadError('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : 'audio/ogg';
+      const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+      const recorder = new MediaRecorder(stream, { mimeType });
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      cancelRecordingRef.current = false;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(recordTimerRef.current);
+        setIsRecording(false);
+        setRecordSeconds(0);
+        if (cancelRecordingRef.current || audioChunksRef.current.length === 0) return;
+
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const base64Data = String(reader.result || '').split(',')[1];
+          if (!base64Data) return;
+          onSendMessage({
+            content: '🎙️ Voice note',
+            reply_to_id: replyingTo?.id || null,
+            is_official_memo: false,
+            attachments: [
+              {
+                file_name: `voice_note_${Date.now()}.${ext}`,
+                file_size: blob.size,
+                mime_type: mimeType,
+                base64_data: base64Data
+              }
+            ]
+          });
+          if (onCancelReply) onCancelReply();
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start();
+      setIsRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      setUploadError('Microphone permission denied. Please allow microphone access to send voice notes.');
+    }
+  };
+
+  const stopVoiceRecording = (cancel = false) => {
+    cancelRecordingRef.current = cancel;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const formatDuration = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = String(secs % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   // Auto-grow compact mobile textarea smoothly up to 112px
   useEffect(() => {
@@ -253,6 +378,51 @@ export default function MessageComposer({
         </div>
       )}
 
+      {/* @Mention Autocomplete Popover */}
+      {mentionSuggestions.length > 0 && (
+        <div className="mb-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-lg max-h-44 overflow-y-auto space-y-0.5">
+          <div className="px-2 py-0.5 text-[10px] font-bold uppercase text-slate-400">Mention Colleague</div>
+          {mentionSuggestions.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => handleInsertMention(m.tag)}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between text-xs"
+            >
+              <span className="font-semibold text-indigo-700 dark:text-indigo-300">@{m.tag}</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate ml-2">{m.label}{m.sub ? ` • ${m.sub}` : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Voice Note Recording Banner */}
+      {isRecording && (
+        <div className="mb-2 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-500/40 flex items-center justify-between text-xs">
+          <div className="flex items-center space-x-2 text-rose-700 dark:text-rose-300 font-bold">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping" />
+            <span>Recording Voice Note... {formatDuration(recordSeconds)}</span>
+          </div>
+          <div className="flex items-center space-x-1.5">
+            <button
+              type="button"
+              onClick={() => stopVoiceRecording(true)}
+              className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => stopVoiceRecording(false)}
+              className="flex items-center space-x-1 px-3 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              <span>Send Voice</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 3A. Mobile Compact Single-Row WhatsApp-style Composer (< sm) */}
       <form onSubmit={handleSubmit} className="flex sm:hidden items-end gap-1.5">
         <button
@@ -283,13 +453,13 @@ export default function MessageComposer({
           ref={mobileTextareaRef}
           rows={1}
           value={content}
-          onChange={(e) => setContent(e.target.value)}
-          disabled={disabled}
+          onChange={(e) => handleContentChange(e.target.value)}
+          disabled={disabled || isRecording}
           placeholder={
             isOfficialMemo
               ? 'Draft official circular...'
               : isChannel
-              ? 'Message channel...'
+              ? 'Message channel (@ to mention)...'
               : 'Message...'
           }
           className={`flex-1 bg-zinc-100 dark:bg-slate-900 text-base leading-5 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 py-2.5 px-3.5 rounded-2xl border focus:outline-none resize-none max-h-28 overflow-y-auto transition-colors ${
@@ -299,20 +469,32 @@ export default function MessageComposer({
           }`}
         />
 
-        <button
-          type="submit"
-          disabled={isSendDisabled}
-          title={isOfficialMemo ? 'Publish Circular' : 'Send message'}
-          className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all ${
-            isSendDisabled
-              ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-              : isOfficialMemo
-              ? 'bg-amber-600 active:bg-amber-700 text-white shadow-sm'
-              : 'bg-indigo-700 active:bg-indigo-800 text-white shadow-sm'
-          }`}
-        >
-          <Send className="w-4 h-4" />
-        </button>
+        {isSendDisabled && !isRecording ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={startVoiceRecording}
+            title="Record voice note"
+            className="w-10 h-10 rounded-full bg-indigo-50 active:bg-indigo-100 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-slate-700 flex items-center justify-center flex-shrink-0"
+          >
+            <Mic className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={isSendDisabled}
+            title={isOfficialMemo ? 'Publish Circular' : 'Send message'}
+            className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all ${
+              isSendDisabled
+                ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                : isOfficialMemo
+                ? 'bg-amber-600 active:bg-amber-700 text-white shadow-sm'
+                : 'bg-indigo-700 active:bg-indigo-800 text-white shadow-sm'
+            }`}
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        )}
       </form>
 
       {/* 3B. Desktop Full Multiline Composer (sm+) */}
@@ -320,14 +502,14 @@ export default function MessageComposer({
         <textarea
           rows={isOfficialMemo ? 3 : 2}
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => handleContentChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
+          disabled={disabled || isRecording}
           placeholder={
             isOfficialMemo
               ? "Draft official campus circular or administrative memorandum... (Supports multiline; Press Enter to broadcast)"
               : isChannel
-              ? "Message faculty colleagues or attach departmental documents... (Shift+Enter for newline)"
+              ? "Message faculty colleagues, type @ to mention someone, or attach documents... (Shift+Enter for newline)"
               : "Write a direct message..."
           }
           className={`w-full bg-zinc-50 dark:bg-slate-900 text-[13px] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 p-2.5 rounded-lg border focus:outline-none resize-none transition-colors ${
@@ -346,6 +528,19 @@ export default function MessageComposer({
               title="Attach PDF, Word, Excel, or image (max 10MB)"
             >
               <Paperclip className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (isRecording ? stopVoiceRecording(false) : startVoiceRecording())}
+              className={`p-1.5 rounded-md border transition-colors ${
+                isRecording
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-zinc-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-white border-slate-200 dark:border-slate-800'
+              }`}
+              title={isRecording ? 'Stop & send voice note' : 'Record voice note'}
+            >
+              {isRecording ? <Square className="w-4 h-4 fill-current" /> : <Mic className="w-4 h-4" />}
             </button>
 
             {canPostOfficial && (

@@ -249,4 +249,131 @@ class AuthController
             'accounts' => $accounts
         ];
     }
+
+    private function ensurePasswordResetsTable(): void
+    {
+        try {
+            Database::getConnection()->exec("
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    reset_code VARCHAR(16) NOT NULL,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            ");
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
+
+    /**
+     * POST /api/auth/forgot-password
+     * Generates a 6-digit password reset code and emails it via server mail()
+     */
+    public function forgotPassword(array $params, array $input): array
+    {
+        $identifier = trim((string)($input['identifier'] ?? ''));
+        if ($identifier === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Please enter your payroll number or email address.'];
+        }
+
+        $this->ensurePasswordResetsTable();
+
+        $user = Database::fetchOne("
+            SELECT u.id as user_id, u.email, sp.first_name, sp.payroll_number
+            FROM users u
+            JOIN staff_profiles sp ON sp.user_id = u.id
+            WHERE (LOWER(sp.payroll_number) = LOWER(:id1) OR LOWER(u.email) = LOWER(:id2))
+              AND sp.is_active = TRUE
+        ", ['id1' => $identifier, 'id2' => $identifier]);
+
+        if (!$user) {
+            // Return generic success message to avoid account enumeration
+            return [
+                'success' => true,
+                'message' => 'If an active account matches that payroll number or email, a 6-digit reset code has been emailed.'
+            ];
+        }
+
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Database::execute("DELETE FROM password_resets WHERE user_id = :uid", ['uid' => $user['user_id']]);
+        Database::execute("
+            INSERT INTO password_resets (user_id, reset_code, expires_at)
+            VALUES (:uid, :code, NOW() + INTERVAL '15 minutes')
+        ", [
+            'uid' => $user['user_id'],
+            'code' => $code
+        ]);
+
+        $fromEmail = getenv('MAIL_FROM') ?: 'no-reply@campusconnect.skysoftsystems.co.ke';
+        $subject = 'CampusConnect Password Reset Code';
+        $body = "Hello {$user['first_name']},\r\n\r\n"
+            . "Your CampusConnect password reset code is: {$code}\r\n"
+            . "This code expires in 15 minutes.\r\n\r\n"
+            . "If you did not request this reset, you can safely ignore this message.\r\n"
+            . "— CampusConnect Academic Portal";
+        $headers = "From: CampusConnect <{$fromEmail}>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+
+        $sent = @mail($user['email'], $subject, $body, $headers);
+
+        return [
+            'success' => true,
+            'email_sent' => (bool)$sent,
+            'message' => $sent
+                ? "A 6-digit reset code has been sent to {$user['email']}. Check your inbox (and spam folder)."
+                : "Reset code generated, but email delivery is not configured on this server. Please ask your Dean or System Admin to reset your password from the Directory."
+        ];
+    }
+
+    /**
+     * POST /api/auth/reset-password-confirm
+     * Verifies 6-digit reset code and sets a new password
+     */
+    public function resetPasswordConfirm(array $params, array $input): array
+    {
+        $identifier = trim((string)($input['identifier'] ?? ''));
+        $code = trim((string)($input['code'] ?? ''));
+        $newPassword = (string)($input['new_password'] ?? '');
+
+        if ($identifier === '' || $code === '' || strlen($newPassword) < 6) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Identifier, 6-digit reset code, and a new password (6+ characters) are required.'];
+        }
+
+        $this->ensurePasswordResetsTable();
+
+        $record = Database::fetchOne("
+            SELECT pr.id, pr.user_id
+            FROM password_resets pr
+            JOIN users u ON u.id = pr.user_id
+            JOIN staff_profiles sp ON sp.user_id = u.id
+            WHERE (LOWER(sp.payroll_number) = LOWER(:id1) OR LOWER(u.email) = LOWER(:id2))
+              AND pr.reset_code = :code
+              AND pr.expires_at > NOW()
+            ORDER BY pr.created_at DESC
+            LIMIT 1
+        ", [
+            'id1' => $identifier,
+            'id2' => $identifier,
+            'code' => $code
+        ]);
+
+        if (!$record) {
+            http_response_code(400);
+            return ['success' => false, 'error' => 'Invalid or expired reset code. Please request a new code or contact your Admin.'];
+        }
+
+        Database::execute("UPDATE users SET password_hash = :hash WHERE id = :uid", [
+            'hash' => password_hash($newPassword, PASSWORD_BCRYPT),
+            'uid' => $record['user_id']
+        ]);
+        Database::execute("DELETE FROM password_resets WHERE user_id = :uid", ['uid' => $record['user_id']]);
+
+        return [
+            'success' => true,
+            'message' => 'Your password has been reset. You can now sign in with your new password.'
+        ];
+    }
 }

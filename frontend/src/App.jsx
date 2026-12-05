@@ -12,6 +12,7 @@ import DirectoryModal from './components/DirectoryModal';
 import AddStaffModal from './components/AddStaffModal';
 import ProfileSettingsModal from './components/ProfileSettingsModal';
 import SearchMessagesModal from './components/SearchMessagesModal';
+import ForwardMessageModal from './components/ForwardMessageModal';
 import LoginModal from './components/LoginModal';
 import {
   initAudioUnlock,
@@ -63,6 +64,10 @@ export default function App() {
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [forwardingMessage, setForwardingMessage] = useState(null);
+
+  // Live typing indicator map: { [staffId]: { name, expiresAt } }
+  const [typingMap, setTypingMap] = useState({});
 
   // Live toast notification
   const [activeToast, setActiveToast] = useState(null);
@@ -101,10 +106,46 @@ export default function App() {
     setMobileView('list');
   }, [staff?.id, token]);
 
-  // Clear reply quote when switching conversations
+  // Clear reply quote & typing indicators when switching conversations
   useEffect(() => {
     setReplyingTo(null);
+    setTypingMap({});
   }, [activeTarget?.id]);
+
+  // Periodically prune expired typing indicators (> 4s old)
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const now = Date.now();
+      setTypingMap((prev) => {
+        const next = {};
+        let changed = false;
+        for (const [k, v] of Object.entries(prev)) {
+          if (v.expiresAt > now) next[k] = v;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+    }, 1500);
+    return () => clearInterval(iv);
+  }, []);
+
+  // Auto-presence heartbeat (every 60s + tab visibility changes)
+  useEffect(() => {
+    if (!token) return;
+    const sendBeat = (away = false) => {
+      apiClient.post('/staff/heartbeat', { away }).catch(() => {});
+    };
+    sendBeat(false);
+    const iv = setInterval(() => {
+      if (document.visibilityState === 'visible') sendBeat(false);
+    }, 60000);
+    const onVis = () => sendBeat(document.visibilityState !== 'visible');
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [token]);
 
   // Close the currently open conversation (used by Esc key and ← Back button)
   const handleCloseConversation = useCallback(() => {
@@ -138,6 +179,7 @@ export default function App() {
         if (isAddStaffOpen) { setIsAddStaffOpen(false); return; }
         if (isGateModalOpen) { setIsGateModalOpen(false); return; }
         if (isPinnedDrawerOpen) { setIsPinnedDrawerOpen(false); return; }
+        if (forwardingMessage) { setForwardingMessage(null); return; }
         if (activeTargetRef.current) {
           handleCloseConversation();
         }
@@ -153,6 +195,7 @@ export default function App() {
     isAddStaffOpen,
     isGateModalOpen,
     isPinnedDrawerOpen,
+    forwardingMessage,
     handleCloseConversation
   ]);
 
@@ -568,6 +611,40 @@ export default function App() {
             );
           }
         }
+
+        if (eventName === 'typing.indicator' && data.staff_id !== staff?.id) {
+          const matchesChannel =
+            data.target_type === 'channel' && curTarget?.type === 'channel' && data.channel_id === curTarget.id;
+          const matchesDm =
+            data.target_type === 'dm' && curTarget?.type === 'dm' && data.staff_id === curTarget.id;
+          if (matchesChannel || matchesDm) {
+            setTypingMap((prev) => ({
+              ...prev,
+              [data.staff_id]: { name: data.staff_name || 'Colleague', expiresAt: Date.now() + 4500 }
+            }));
+          }
+        }
+
+        if (eventName === 'channel.updated') {
+          setChannels((prev) =>
+            prev.map((c) =>
+              c.id === data.channel_id ? { ...c, name: data.name, description: data.description } : c
+            )
+          );
+          if (curTarget?.type === 'channel' && curTarget.id === data.channel_id) {
+            setActiveTarget((prev) => ({
+              ...prev,
+              data: { ...prev.data, name: data.name, description: data.description }
+            }));
+          }
+        }
+
+        if (eventName === 'channel.deleted') {
+          setChannels((prev) => prev.filter((c) => c.id !== data.channel_id));
+          if (curTarget?.type === 'channel' && curTarget.id === data.channel_id) {
+            handleCloseConversation();
+          }
+        }
       },
       () => {}
     );
@@ -685,6 +762,62 @@ export default function App() {
     } catch (err) {
       alert(err.response?.data?.error || 'Unable to remove member from channel');
     }
+  };
+
+  const handleUpdateChannel = async (channelId, payload) => {
+    try {
+      const res = await apiClient.put(`/channels/${channelId}`, payload);
+      if (res.data?.success) {
+        setChannels((prev) =>
+          prev.map((c) => (c.id === channelId ? { ...c, ...payload } : c))
+        );
+        if (activeTarget?.type === 'channel' && activeTarget.id === channelId) {
+          setActiveTarget((prev) => ({ ...prev, data: { ...prev.data, ...payload } }));
+        }
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to update channel');
+    }
+  };
+
+  const handleDeleteChannel = async (channelId) => {
+    try {
+      const res = await apiClient.delete(`/channels/${channelId}`);
+      if (res.data?.success) {
+        setChannels((prev) => prev.filter((c) => c.id !== channelId));
+        if (activeTarget?.type === 'channel' && activeTarget.id === channelId) {
+          handleCloseConversation();
+        }
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to archive channel');
+    }
+  };
+
+  const handleForwardMessage = async (messageId, targetType, targetId) => {
+    try {
+      const res = await apiClient.post(`/messages/${messageId}/forward`, {
+        target_type: targetType,
+        target_id: targetId
+      });
+      if (res.data?.success) {
+        setActiveToast({
+          title: 'Message Forwarded',
+          message: 'The message has been forwarded successfully.',
+          type: 'memo'
+        });
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to forward message');
+    }
+  };
+
+  const handleEmitTyping = () => {
+    if (!activeTarget?.id || !token) return;
+    apiClient.post('/typing', {
+      target_type: activeTarget.type,
+      target_id: activeTarget.id
+    }).catch(() => {});
   };
 
   const handleChannelCreated = async (newChannelId) => {
@@ -899,6 +1032,8 @@ export default function App() {
           onEditMessage={handleEditMessage}
           onDeleteMessage={handleDeleteMessage}
           onAcknowledgeMemo={handleAcknowledgeMemo}
+          onForwardMessage={(msg) => setForwardingMessage(msg)}
+          typingUsers={Object.values(typingMap).map((v) => v.name)}
         />
 
         {activeTarget && (
@@ -910,6 +1045,8 @@ export default function App() {
             disabled={!token || !activeTarget}
             replyingTo={replyingTo}
             onCancelReply={() => setReplyingTo(null)}
+            mentionableStaff={isChannel ? (channelMembers.length > 0 ? channelMembers : staffDirectory) : []}
+            onTyping={handleEmitTyping}
           />
         )}
       </main>
@@ -939,6 +1076,8 @@ export default function App() {
               }}
               onAddChannelMembers={handleAddChannelMembers}
               onRemoveChannelMember={handleRemoveChannelMember}
+              onUpdateChannel={handleUpdateChannel}
+              onDeleteChannel={handleDeleteChannel}
               staffDirectory={staffDirectory}
               channelMembers={channelMembers}
               filesRefreshKey={filesRefreshKey}
@@ -979,6 +1118,17 @@ export default function App() {
         isOpen={isDirectoryOpen}
         onClose={() => setIsDirectoryOpen(false)}
         onStartDM={handleSelectStaffForDM}
+        onDataChanged={loadInitialData}
+      />
+
+      <ForwardMessageModal
+        isOpen={Boolean(forwardingMessage)}
+        onClose={() => setForwardingMessage(null)}
+        message={forwardingMessage}
+        channels={channels}
+        staffList={staffDirectory}
+        currentStaffId={staff?.id}
+        onForward={handleForwardMessage}
       />
 
       <AddStaffModal

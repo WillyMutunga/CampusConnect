@@ -12,7 +12,9 @@ import {
   MessageSquare,
   RefreshCw,
   Eye,
-  EyeOff
+  EyeOff,
+  Upload,
+  Download
 } from 'lucide-react';
 
 export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepartmentCreated, onStartDM }) {
@@ -45,6 +47,10 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   const [error, setError] = useState('');
   const [createdRecord, setCreatedRecord] = useState(null);
   const [copied, setCopied] = useState(false);
+
+  // Bulk CSV import state
+  const [csvText, setCsvText] = useState('');
+  const [csvResult, setCsvResult] = useState(null);
 
   const canCreateDepartment = ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'].includes(staff?.user_role);
 
@@ -161,6 +167,63 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
     }
   };
 
+  const parseCsvRows = (raw) => {
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return [];
+    const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+    return lines.slice(1).map((line) => {
+      const cols = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+      const obj = {};
+      headers.forEach((h, i) => { obj[h] = cols[i] ?? ''; });
+      return obj;
+    });
+  };
+
+  const handleCsvFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setCsvText(String(reader.result || ''));
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const sample =
+      'first_name,last_name,email,payroll_number,password,role,department_code,designation,staff_type,phone,office_room\n' +
+      'Jane,Mwangi,jane.mwangi@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,Lecturer in Data Science,Teaching,+254712345678,Block B Room 102\n';
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'campusconnect_staff_template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBulkImport = async (e) => {
+    e.preventDefault();
+    setError('');
+    setCsvResult(null);
+    const rows = parseCsvRows(csvText);
+    if (rows.length === 0) {
+      setError('Please upload or paste a valid CSV with a header row and at least 1 staff row.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await apiClient.post('/staff/bulk-import', { rows });
+      if (res.data?.success) {
+        setCsvResult(res.data);
+        if (onDepartmentCreated) onDepartmentCreated();
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Bulk CSV import failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCopyInvite = () => {
     if (!createdRecord) return;
     const portalUrl = window.location.origin;
@@ -202,12 +265,12 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
         </div>
 
         {/* Tabs */}
-        {canCreateDepartment && !createdRecord && (
-          <div className="flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 pt-2 gap-2 text-xs">
+        {!createdRecord && (
+          <div className="flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 pt-2 gap-3 text-xs overflow-x-auto">
             <button
               type="button"
               onClick={() => { setTab('staff'); setError(''); }}
-              className={`pb-2 px-2 font-semibold border-b-2 transition-colors ${
+              className={`pb-2 px-1 font-semibold border-b-2 whitespace-nowrap transition-colors ${
                 tab === 'staff'
                   ? 'border-indigo-600 text-indigo-700 dark:text-indigo-400'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -217,15 +280,28 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
             </button>
             <button
               type="button"
-              onClick={() => { setTab('department'); setError(''); }}
-              className={`pb-2 px-2 font-semibold border-b-2 transition-colors ${
-                tab === 'department'
+              onClick={() => { setTab('csv'); setError(''); setCsvResult(null); }}
+              className={`pb-2 px-1 font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                tab === 'csv'
                   ? 'border-indigo-600 text-indigo-700 dark:text-indigo-400'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              Add Department
+              Bulk CSV Import
             </button>
+            {canCreateDepartment && (
+              <button
+                type="button"
+                onClick={() => { setTab('department'); setError(''); }}
+                className={`pb-2 px-1 font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                  tab === 'department'
+                    ? 'border-indigo-600 text-indigo-700 dark:text-indigo-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                Add Department
+              </button>
+            )}
           </div>
         )}
 
@@ -477,6 +553,71 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold shadow-sm"
                 >
                   {submitting ? 'Creating Account...' : 'Create Staff Account'}
+                </button>
+              </div>
+            </form>
+          ) : tab === 'csv' ? (
+            /* Bulk CSV Staff Import */
+            <form onSubmit={handleBulkImport} className="space-y-3">
+              <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-indigo-900 dark:text-indigo-200">Import Multiple Staff via CSV</div>
+                  <div className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                    Required columns: first_name, last_name, email, payroll_number (password defaults to Campus@2026).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleCsv}
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-semibold whitespace-nowrap self-start sm:self-auto"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Sample CSV</span>
+                </button>
+              </div>
+
+              <div>
+                <label className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Choose .CSV File</span>
+                  <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} className="hidden" />
+                </label>
+                {csvText && (
+                  <span className="ml-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    {parseCsvRows(csvText).length} row(s) detected
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                rows={6}
+                value={csvText}
+                onChange={(e) => setCsvText(e.target.value)}
+                placeholder={'first_name,last_name,email,payroll_number,password,role,department_code,designation\nJane,Mwangi,jane@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,Lecturer'}
+                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 font-mono text-base sm:text-[11px] text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+              />
+
+              {csvResult && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/40 space-y-1">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-300">{csvResult.message}</div>
+                  {csvResult.errors?.length > 0 && (
+                    <ul className="list-disc pl-4 text-[11px] text-amber-800 dark:text-amber-300 space-y-0.5 max-h-24 overflow-y-auto">
+                      {csvResult.errors.map((e, i) => <li key={i}>{e}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-1 flex justify-end space-x-2">
+                <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || !csvText.trim()}
+                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold disabled:opacity-50"
+                >
+                  {submitting ? 'Importing...' : `Import ${parseCsvRows(csvText).length || ''} Staff`}
                 </button>
               </div>
             </form>
