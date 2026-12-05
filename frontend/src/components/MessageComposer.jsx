@@ -10,8 +10,15 @@ import {
   AlertCircle,
   Reply,
   Mic,
-  Square
+  Square,
+  Smile
 } from 'lucide-react';
+
+const EMOJI_CATEGORIES = {
+  'Smileys': ['😀','😃','😄','😁','😅','😂','🤣','😊','😇','🙂','😉','😍','🥰','😘','😋','😎','🤩','🥳','🤔','🤨','😐','🙄','😮','😢','😭','😤','😡','🤯','😴','🤒','🙏','🤝'],
+  'Gestures': ['👍','👎','👏','🙌','👐','🤲','✊','👊','✌️','🤞','👌','🤌','👋','🤙','💪','✍️','🫶','❤️','🧡','💛','💚','💙','💜','💯','🔥','✨','🎉','🎊','⭐','🌟','⚡','💡'],
+  'Campus': ['🎓','📚','📖','📝','✏️','🖊️','📌','📎','📂','📅','📆','⏰','🏛️','🏫','🔬','💻','🖥️','📊','📈','✅','❌','⚠️','📢','🔔','📞','📧','☕','🏆','🥇','🎯','🚀','🌍']
+};
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'webp', 'webm', 'ogg', 'mp3', 'm4a', 'wav'];
@@ -37,6 +44,10 @@ export default function MessageComposer({
   const fileInputRef = useRef(null);
   const mobileTextareaRef = useRef(null);
   const lastTypingEmitRef = useRef(0);
+
+  // Emoji picker state
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [emojiCategory, setEmojiCategory] = useState('Smileys');
 
   // Voice Note Recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -256,6 +267,7 @@ export default function MessageComposer({
     setMemoPriority('NORMAL');
     setAttachments([]);
     setUploadError('');
+    setShowEmojiPicker(false);
     if (onCancelReply) onCancelReply();
   };
 
@@ -378,6 +390,49 @@ export default function MessageComposer({
         </div>
       )}
 
+      {/* Emoji Picker Popover */}
+      {showEmojiPicker && (
+        <div className="mb-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden">
+          <div className="flex items-center justify-between px-2.5 py-1.5 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center space-x-1">
+              {Object.keys(EMOJI_CATEGORIES).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setEmojiCategory(cat)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    emojiCategory === cat
+                      ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-800 dark:text-indigo-200'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker(false)}
+              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="p-2 grid grid-cols-8 sm:grid-cols-10 gap-1 max-h-44 overflow-y-auto">
+            {EMOJI_CATEGORIES[emojiCategory].map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => handleContentChange(content + emoji)}
+                className="p-1.5 text-lg sm:text-base rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-110 transition-transform flex items-center justify-center"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* @Mention Autocomplete Popover */}
       {mentionSuggestions.length > 0 && (
         <div className="mb-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-lg max-h-44 overflow-y-auto space-y-0.5">
@@ -424,21 +479,34 @@ export default function MessageComposer({
       )}
 
       {/* 3A. Mobile Compact Single-Row WhatsApp-style Composer (< sm) */}
-      <form onSubmit={handleSubmit} className="flex sm:hidden items-end gap-1.5">
+      <form onSubmit={handleSubmit} className="flex sm:hidden items-end gap-1">
+        <button
+          type="button"
+          onClick={() => setShowEmojiPicker((v) => !v)}
+          className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+            showEmojiPicker
+              ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
+              : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+          }`}
+          title="Insert emoji"
+        >
+          <Smile className="w-4 h-4" />
+        </button>
+
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-10 h-10 rounded-full bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 flex items-center justify-center flex-shrink-0"
+          className="w-9 h-9 rounded-full bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 flex items-center justify-center flex-shrink-0"
           title="Attach file or photo"
         >
-          <Paperclip className="w-5 h-5" />
+          <Paperclip className="w-4 h-4" />
         </button>
 
         {canPostOfficial && (
           <button
             type="button"
             onClick={handleToggleOfficial}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+            className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
               isOfficialMemo
                 ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
                 : 'bg-amber-50 dark:bg-slate-900 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40'
@@ -521,6 +589,19 @@ export default function MessageComposer({
 
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker((v) => !v)}
+              className={`p-1.5 rounded-md border transition-colors ${
+                showEmojiPicker
+                  ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
+                  : 'bg-zinc-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-white border-slate-200 dark:border-slate-800'
+              }`}
+              title="Insert emoji"
+            >
+              <Smile className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}

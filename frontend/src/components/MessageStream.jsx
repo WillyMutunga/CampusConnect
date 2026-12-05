@@ -29,7 +29,7 @@ import {
   Mic
 } from 'lucide-react';
 
-const COMMON_EMOJIS = ['👍', '👏', '🎓', '📌', '💡', '✅', '🏛️'];
+const COMMON_EMOJIS = ['👍', '❤️', '😂', '🙏', '👏', '🔥', '✅', '🎉', '🎓', '📌', '💡', '👀'];
 
 function isImageAttachment(mimeType = '', fileName = '') {
   if (mimeType.startsWith('image/')) return true;
