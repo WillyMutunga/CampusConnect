@@ -11,14 +11,43 @@ use Exception;
 
 class MessageController
 {
+    private static bool $schemaChecked = false;
+
+    public static function ensureExtendedSchema(): void
+    {
+        if (self::$schemaChecked) {
+            return;
+        }
+        try {
+            $pdo = Database::getConnection();
+            $pdo->exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id UUID REFERENCES messages(id) ON DELETE SET NULL");
+            $pdo->exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_edited BOOLEAN NOT NULL DEFAULT FALSE");
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS memo_acknowledgments (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                    staff_id UUID NOT NULL REFERENCES staff_profiles(id) ON DELETE CASCADE,
+                    acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    CONSTRAINT uq_memo_ack UNIQUE (message_id, staff_id)
+                )
+            ");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_memo_ack_msg ON memo_acknowledgments (message_id)");
+        } catch (\Throwable $e) {
+            // ignore if already present
+        }
+        self::$schemaChecked = true;
+    }
+
     /**
-     * Helper to load attachments and reaction pills for an array of messages
+     * Helper to load attachments, reaction pills, quoted replies, and official memo acknowledgments
      */
     private function enrichMessages(array $messages, string $currentStaffId): array
     {
         if (empty($messages)) {
             return [];
         }
+
+        self::ensureExtendedSchema();
 
         $messageIds = array_column($messages, 'id');
         $placeholders = implode(',', array_fill(0, count($messageIds), '?'));
@@ -60,9 +89,53 @@ class MessageController
             ];
         }
 
+        // Fetch quoted replies
+        $replyIds = array_values(array_unique(array_filter(array_column($messages, 'reply_to_id'))));
+        $repliesById = [];
+        if (!empty($replyIds)) {
+            $rPlace = implode(',', array_fill(0, count($replyIds), '?'));
+            $replyRows = Database::fetchAll("
+                SELECT m.id, SUBSTRING(m.content, 1, 140) as content, sp.first_name || ' ' || sp.last_name as sender_name
+                FROM messages m
+                JOIN staff_profiles sp ON sp.id = m.sender_id
+                WHERE m.id IN ({$rPlace})
+            ", $replyIds);
+            foreach ($replyRows as $r) {
+                $repliesById[$r['id']] = $r;
+            }
+        }
+
+        // Fetch Official Memo Acknowledgments
+        $acks = Database::fetchAll("
+            SELECT 
+                ma.message_id,
+                COUNT(*) as count,
+                bool_or(ma.staff_id = ?) as user_acknowledged,
+                string_agg(sp.first_name || ' ' || sp.last_name, ', ') as names
+            FROM memo_acknowledgments ma
+            JOIN staff_profiles sp ON sp.id = ma.staff_id
+            WHERE ma.message_id IN ({$placeholders})
+            GROUP BY ma.message_id
+        ", array_merge([$currentStaffId], $messageIds));
+
+        $acksByMsg = [];
+        foreach ($acks as $ak) {
+            $acksByMsg[$ak['message_id']] = [
+                'count' => (int)$ak['count'],
+                'user_acknowledged' => (bool)$ak['user_acknowledged'],
+                'names' => $ak['names'] ?? ''
+            ];
+        }
+
         foreach ($messages as &$msg) {
             $msg['attachments'] = $attachmentsByMsg[$msg['id']] ?? [];
             $msg['reactions'] = $reactionsByMsg[$msg['id']] ?? [];
+            $msg['reply_to'] = !empty($msg['reply_to_id']) ? ($repliesById[$msg['reply_to_id']] ?? null) : null;
+            $msg['acknowledgments'] = $acksByMsg[$msg['id']] ?? [
+                'count' => 0,
+                'user_acknowledged' => false,
+                'names' => ''
+            ];
             $msg['is_mine'] = ($msg['sender_id'] === $currentStaffId);
         }
 
@@ -74,6 +147,7 @@ class MessageController
      */
     public function index(array $params, array $input, array $currentStaff): array
     {
+        self::ensureExtendedSchema();
         $channelId = $params['id'];
         if (!ChannelController::canAccessChannel($channelId, $currentStaff)) {
             http_response_code(403);
@@ -97,9 +171,12 @@ class MessageController
                 m.sender_id,
                 m.recipient_id,
                 m.content,
+                m.reply_to_id,
                 m.message_type,
                 m.is_official_memo,
                 m.is_pinned,
+                m.is_edited,
+                m.is_read,
                 m.memo_reference_no,
                 m.memo_priority,
                 m.created_at,
@@ -238,16 +315,18 @@ class MessageController
             return ['success' => false, 'error' => $validationError];
         }
 
+        self::ensureExtendedSchema();
         $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
         $messageType = $isOfficial ? 'OFFICIAL_MEMO' : 'STANDARD';
+        $replyToId = !empty($input['reply_to_id']) ? trim((string)$input['reply_to_id']) : null;
 
         // Insert message
         $sql = "
             INSERT INTO messages (
-                channel_id, sender_id, recipient_id, content, message_type,
+                channel_id, sender_id, recipient_id, content, reply_to_id, message_type,
                 is_official_memo, is_pinned, memo_reference_no, memo_priority, created_at
             ) VALUES (
-                :channel_id, :sender_id, NULL, :content, :message_type,
+                :channel_id, :sender_id, NULL, :content, :reply_to_id, :message_type,
                 :is_official, :is_pinned, :memo_ref, :memo_priority, NOW()
             ) RETURNING id, created_at
         ";
@@ -256,6 +335,7 @@ class MessageController
             'channel_id' => $channelId,
             'sender_id' => $staffId,
             'content' => $content,
+            'reply_to_id' => $replyToId,
             'message_type' => $messageType,
             'is_official' => $isOfficial ? 'TRUE' : 'FALSE',
             'is_pinned' => $isOfficial ? 'TRUE' : 'FALSE',
@@ -276,7 +356,7 @@ class MessageController
         ]);
 
         // Handle attachments if provided
-        $savedAttachments = $this->saveAttachments($messageId, $attachments);
+        $this->saveAttachments($messageId, $attachments);
 
         // Fetch full newly created message payload for broadcasting
         $fullMsg = Database::fetchOne("
@@ -297,9 +377,7 @@ class MessageController
             WHERE m.id = :id
         ", ['id' => $messageId]);
 
-        $fullMsg['attachments'] = $savedAttachments;
-        $fullMsg['reactions'] = [];
-        $fullMsg['is_mine'] = true;
+        $fullMsg = $this->enrichMessages([$fullMsg], $staffId)[0];
 
         // Broadcast real-time event
         EventBroadcaster::broadcastMessage($fullMsg);
@@ -420,19 +498,26 @@ class MessageController
         $messages = array_reverse($rows);
         $messages = $this->enrichMessages($messages, $currentStaffId);
 
-        // Mark incoming unread DMs from this colleague as read
+        // Mark incoming unread DMs from this colleague as read & notify sender for ✓✓ read receipt
         if (!$cursor) {
-            Database::execute("
+            $stmtRead = Database::getConnection()->prepare("
                 UPDATE messages
                 SET is_read = TRUE
                 WHERE channel_id IS NULL
                   AND sender_id = :sender_id
                   AND recipient_id = :recipient_id
                   AND is_read = FALSE
-            ", [
+            ");
+            $stmtRead->execute([
                 'sender_id' => $recipientStaffId,
                 'recipient_id' => $currentStaffId
             ]);
+            if ($stmtRead->rowCount() > 0) {
+                EventBroadcaster::dispatch('dm.read', [
+                    'reader_id' => $currentStaffId,
+                    'sender_id' => $recipientStaffId
+                ], $recipientStaffId);
+            }
         }
 
         return [
@@ -452,17 +537,24 @@ class MessageController
         $senderStaffId = $params['staffId'];
         $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
 
-        Database::execute("
+        $stmtRead = Database::getConnection()->prepare("
             UPDATE messages
             SET is_read = TRUE
             WHERE channel_id IS NULL
               AND sender_id = :sender_id
               AND recipient_id = :recipient_id
               AND is_read = FALSE
-        ", [
+        ");
+        $stmtRead->execute([
             'sender_id' => $senderStaffId,
             'recipient_id' => $currentStaffId
         ]);
+        if ($stmtRead->rowCount() > 0) {
+            EventBroadcaster::dispatch('dm.read', [
+                'reader_id' => $currentStaffId,
+                'sender_id' => $senderStaffId
+            ], $senderStaffId);
+        }
 
         return ['success' => true];
     }
@@ -473,9 +565,11 @@ class MessageController
      */
     public function sendDirectMessage(array $params, array $input, array $currentStaff): array
     {
+        self::ensureExtendedSchema();
         $recipientStaffId = $params['staffId'];
         $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
         $content = $this->sanitizeContent((string)($input['content'] ?? ''));
+        $replyToId = !empty($input['reply_to_id']) ? trim((string)$input['reply_to_id']) : null;
         $attachments = is_array($input['attachments'] ?? null) ? $input['attachments'] : [];
 
         if (empty($content) && empty($attachments)) {
@@ -491,10 +585,10 @@ class MessageController
 
         $sql = "
             INSERT INTO messages (
-                channel_id, sender_id, recipient_id, content, message_type,
+                channel_id, sender_id, recipient_id, content, reply_to_id, message_type,
                 is_official_memo, is_pinned, is_read, created_at
             ) VALUES (
-                NULL, :sender_id, :recipient_id, :content, 'STANDARD',
+                NULL, :sender_id, :recipient_id, :content, :reply_to_id, 'STANDARD',
                 FALSE, FALSE, FALSE, NOW()
             ) RETURNING id, created_at
         ";
@@ -502,11 +596,12 @@ class MessageController
         $msgRow = Database::fetchOne($sql, [
             'sender_id' => $currentStaffId,
             'recipient_id' => $recipientStaffId,
-            'content' => $content
+            'content' => $content,
+            'reply_to_id' => $replyToId
         ]);
 
         $messageId = $msgRow['id'];
-        $savedAttachments = $this->saveAttachments($messageId, $attachments);
+        $this->saveAttachments($messageId, $attachments);
 
         $fullMsg = Database::fetchOne("
             SELECT 
@@ -526,9 +621,7 @@ class MessageController
             WHERE m.id = :id
         ", ['id' => $messageId]);
 
-        $fullMsg['attachments'] = $savedAttachments;
-        $fullMsg['reactions'] = [];
-        $fullMsg['is_mine'] = true;
+        $fullMsg = $this->enrichMessages([$fullMsg], $currentStaffId)[0];
 
         EventBroadcaster::broadcastMessage($fullMsg);
 
@@ -670,6 +763,223 @@ class MessageController
         return [
             'success' => true,
             'data' => $payload
+        ];
+    }
+
+    /**
+     * PUT /api/messages/{id}
+     * Edit own message content
+     */
+    public function update(array $params, array $input, array $currentStaff): array
+    {
+        self::ensureExtendedSchema();
+        $messageId = $params['id'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $content = $this->sanitizeContent((string)($input['content'] ?? ''));
+
+        if ($content === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Message content cannot be empty.'];
+        }
+
+        $msg = Database::fetchOne("SELECT * FROM messages WHERE id = :id", ['id' => $messageId]);
+        if (!$msg) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Message not found.'];
+        }
+
+        if ($msg['sender_id'] !== $currentStaffId) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'You can only edit your own messages.'];
+        }
+
+        Database::execute("
+            UPDATE messages
+            SET content = :content, is_edited = TRUE, updated_at = NOW()
+            WHERE id = :id
+        ", [
+            'content' => $content,
+            'id' => $messageId
+        ]);
+
+        $payload = [
+            'message_id' => $messageId,
+            'channel_id' => $msg['channel_id'],
+            'recipient_id' => $msg['recipient_id'],
+            'content' => $content,
+            'is_edited' => true,
+            'updated_at' => date('c')
+        ];
+
+        $recipientTarget = $msg['channel_id'] ? null : $msg['recipient_id'];
+        EventBroadcaster::dispatch('message.updated', $payload, $recipientTarget);
+
+        return ['success' => true, 'data' => $payload];
+    }
+
+    /**
+     * DELETE /api/messages/{id}
+     * Delete own message (or channel ADMIN / SUPER_ADMIN moderation)
+     */
+    public function destroy(array $params, array $input, array $currentStaff): array
+    {
+        $messageId = $params['id'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        $msg = Database::fetchOne("SELECT * FROM messages WHERE id = :id", ['id' => $messageId]);
+        if (!$msg) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Message not found.'];
+        }
+
+        $canDelete = ($msg['sender_id'] === $currentStaffId) || (($currentStaff['user_role'] ?? '') === 'SUPER_ADMIN');
+        if (!$canDelete && !empty($msg['channel_id'])) {
+            $member = Database::fetchOne("
+                SELECT role FROM channel_members WHERE channel_id = :cid AND staff_id = :sid
+            ", ['cid' => $msg['channel_id'], 'sid' => $currentStaffId]);
+            if (($member['role'] ?? '') === 'ADMIN') {
+                $canDelete = true;
+            }
+        }
+
+        if (!$canDelete) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'You do not have permission to delete this message.'];
+        }
+
+        Database::execute("DELETE FROM messages WHERE id = :id", ['id' => $messageId]);
+
+        $payload = [
+            'message_id' => $messageId,
+            'channel_id' => $msg['channel_id'],
+            'recipient_id' => $msg['recipient_id']
+        ];
+        $recipientTarget = $msg['channel_id'] ? null : $msg['recipient_id'];
+        EventBroadcaster::dispatch('message.deleted', $payload, $recipientTarget);
+
+        return ['success' => true, 'message' => 'Message deleted.'];
+    }
+
+    /**
+     * POST /api/messages/{id}/acknowledge
+     * Record faculty read acknowledgment on an Official Circular
+     */
+    public function acknowledge(array $params, array $input, array $currentStaff): array
+    {
+        self::ensureExtendedSchema();
+        $messageId = $params['id'];
+        $currentStaffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+
+        $msg = Database::fetchOne("SELECT id, channel_id, is_official_memo FROM messages WHERE id = :id", ['id' => $messageId]);
+        if (!$msg) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Circular message not found.'];
+        }
+
+        if (!empty($msg['channel_id']) && !ChannelController::canAccessChannel($msg['channel_id'], $currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Access denied.'];
+        }
+
+        Database::execute("
+            INSERT INTO memo_acknowledgments (message_id, staff_id, acknowledged_at)
+            VALUES (:mid, :sid, NOW())
+            ON CONFLICT (message_id, staff_id) DO NOTHING
+        ", [
+            'mid' => $messageId,
+            'sid' => $currentStaffId
+        ]);
+
+        $summary = Database::fetchOne("
+            SELECT 
+                COUNT(*) as count,
+                string_agg(sp.first_name || ' ' || sp.last_name, ', ') as names
+            FROM memo_acknowledgments ma
+            JOIN staff_profiles sp ON sp.id = ma.staff_id
+            WHERE ma.message_id = :mid
+        ", ['mid' => $messageId]);
+
+        $ackData = [
+            'message_id' => $messageId,
+            'channel_id' => $msg['channel_id'],
+            'count' => (int)($summary['count'] ?? 0),
+            'names' => (string)($summary['names'] ?? ''),
+            'acknowledged_by' => $currentStaffId
+        ];
+
+        EventBroadcaster::dispatch('memo.acknowledged', $ackData);
+
+        return [
+            'success' => true,
+            'acknowledgments' => [
+                'count' => $ackData['count'],
+                'user_acknowledged' => true,
+                'names' => $ackData['names']
+            ]
+        ];
+    }
+
+    /**
+     * GET /api/messages/search?q=...
+     * Search messages strictly within channels and DMs accessible to the current staff member
+     */
+    public function search(array $params, array $input, array $currentStaff): array
+    {
+        $q = trim((string)($_GET['q'] ?? ''));
+        if (strlen($q) < 2) {
+            return ['success' => true, 'results' => []];
+        }
+
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $deptId = $currentStaff['department_id'] ?? null;
+        $isSuperAdmin = ($currentStaff['user_role'] ?? '') === 'SUPER_ADMIN';
+        $pattern = '%' . strtolower($q) . '%';
+
+        $rows = Database::fetchAll("
+            SELECT 
+                m.id,
+                m.channel_id,
+                m.sender_id,
+                m.recipient_id,
+                SUBSTRING(m.content, 1, 200) as content,
+                m.is_official_memo,
+                m.memo_reference_no,
+                m.created_at,
+                c.name as channel_name,
+                sp.first_name || ' ' || sp.last_name as sender_name,
+                rsp.first_name || ' ' || rsp.last_name as recipient_name
+            FROM messages m
+            JOIN staff_profiles sp ON sp.id = m.sender_id
+            LEFT JOIN staff_profiles rsp ON rsp.id = m.recipient_id
+            LEFT JOIN channels c ON c.id = m.channel_id
+            LEFT JOIN channel_members cm ON cm.channel_id = m.channel_id AND cm.staff_id = :sid_cm
+            WHERE (LOWER(m.content) LIKE :q1 OR LOWER(COALESCE(m.memo_reference_no, '')) LIKE :q2)
+              AND (
+                  (m.channel_id IS NULL AND (m.sender_id = :sid_dm1 OR m.recipient_id = :sid_dm2))
+                  OR (
+                      m.channel_id IS NOT NULL AND c.is_archived = FALSE AND (
+                          c.type = 'CAMPUS_BROADCAST'
+                          OR (c.type = 'DEPT_PUBLIC' AND (c.department_id = :dept_id OR c.department_id IS NULL))
+                          OR cm.staff_id IS NOT NULL
+                          OR :is_super = TRUE
+                      )
+                  )
+              )
+            ORDER BY m.created_at DESC
+            LIMIT 25
+        ", [
+            'sid_cm' => $staffId,
+            'q1' => $pattern,
+            'q2' => $pattern,
+            'sid_dm1' => $staffId,
+            'sid_dm2' => $staffId,
+            'dept_id' => $deptId,
+            'is_super' => $isSuperAdmin ? 'TRUE' : 'FALSE'
+        ]);
+
+        return [
+            'success' => true,
+            'results' => $rows
         ];
     }
 

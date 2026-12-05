@@ -22,7 +22,9 @@ import {
   BellRing,
   Volume2,
   VolumeX,
-  Download
+  Download,
+  Settings,
+  X
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
@@ -50,7 +52,9 @@ export default function Sidebar({
   onEnableNotifications,
   onToggleSound,
   canInstallPwa = false,
-  onInstallPwa
+  onInstallPwa,
+  onOpenSettings,
+  onCloseMobile
 }) {
   const { staff, permissions, demoAccounts, switchPersona, logout, updateStatus } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
@@ -129,21 +133,32 @@ export default function Sidebar({
             </div>
           </div>
 
-          {/* Gate Alert Quick Trigger: Security Desk always sees Check-In; faculty see badge only if they have an active visitor */}
-          {(isSecurityDesk || gateAlertCount > 0) && (
-            <button
-              onClick={onOpenGateModal}
-              title={isSecurityDesk ? 'Campus Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting for you`}
-              className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors flex-shrink-0"
-            >
-              <ShieldAlert className="w-4 h-4" />
-              {gateAlertCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
-                  {gateAlertCount}
-                </span>
-              )}
-            </button>
-          )}
+          <div className="flex items-center space-x-1 flex-shrink-0">
+            {/* Gate Alert Quick Trigger */}
+            {(isSecurityDesk || gateAlertCount > 0) && (
+              <button
+                onClick={onOpenGateModal}
+                title={isSecurityDesk ? 'Campus Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting for you`}
+                className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4" />
+                {gateAlertCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                    {gateAlertCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {onCloseMobile && (
+              <button
+                onClick={onCloseMobile}
+                title="Close sidebar"
+                className="lg:hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Active Staff Profile Card & Status Dropdown */}
@@ -573,6 +588,14 @@ export default function Sidebar({
             }`}
           >
             {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            onClick={onOpenSettings}
+            title="Account & Profile Settings"
+            className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors"
+          >
+            <Settings className="w-3.5 h-3.5" />
           </button>
 
           <button

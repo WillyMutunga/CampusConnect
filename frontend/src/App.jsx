@@ -10,6 +10,8 @@ import PinnedMemosModal from './components/PinnedMemosModal';
 import CreateChannelModal from './components/CreateChannelModal';
 import DirectoryModal from './components/DirectoryModal';
 import AddStaffModal from './components/AddStaffModal';
+import ProfileSettingsModal from './components/ProfileSettingsModal';
+import SearchMessagesModal from './components/SearchMessagesModal';
 import LoginModal from './components/LoginModal';
 import {
   initAudioUnlock,
@@ -45,7 +47,11 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [channelMembers, setChannelMembers] = useState([]);
   const [gateAlerts, setGateAlerts] = useState([]);
-  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [replyingTo, setReplyingTo] = useState(null);
   const [filesRefreshKey, setFilesRefreshKey] = useState(0);
 
   // Immediately wipe all previous user data when logging out or switching accounts
@@ -58,7 +64,25 @@ export default function App() {
     setGateAlerts([]);
     setNextCursor(null);
     setHasMore(false);
+    setReplyingTo(null);
   }, [staff?.id, token]);
+
+  // Clear reply quote when switching conversations
+  useEffect(() => {
+    setReplyingTo(null);
+  }, [activeTarget?.id]);
+
+  // Global Ctrl+K / Cmd+K shortcut for scoped message search
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Modals state
   const [isGateModalOpen, setIsGateModalOpen] = useState(false);
@@ -66,6 +90,8 @@ export default function App() {
   const [isCreateChannelOpen, setIsCreateChannelOpen] = useState(false);
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // Live toast notification
   const [activeToast, setActiveToast] = useState(null);
@@ -453,6 +479,43 @@ export default function App() {
             return [...prev, data];
           });
         }
+
+        if (eventName === 'message.updated') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === data.message_id ? { ...m, content: data.content, is_edited: true } : m
+            )
+          );
+        }
+
+        if (eventName === 'message.deleted') {
+          setMessages((prev) => prev.filter((m) => m.id !== data.message_id));
+        }
+
+        if (eventName === 'memo.acknowledged') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === data.message_id
+                ? {
+                    ...m,
+                    acknowledgments: {
+                      count: data.count,
+                      names: data.names,
+                      user_acknowledged: m.acknowledgments?.user_acknowledged || data.acknowledged_by === staff?.id
+                    }
+                  }
+                : m
+            )
+          );
+        }
+
+        if (eventName === 'dm.read') {
+          if (curTarget?.type === 'dm' && curTarget.id === data.reader_id) {
+            setMessages((prev) =>
+              prev.map((m) => (m.sender_id === staff?.id ? { ...m, is_read: true } : m))
+            );
+          }
+        }
       },
       () => {}
     );
@@ -638,6 +701,60 @@ export default function App() {
     setDeferredInstallPrompt(null);
   };
 
+  const handleEditMessage = async (messageId, newContent) => {
+    try {
+      const res = await apiClient.put(`/messages/${messageId}`, { content: newContent });
+      if (res.data?.success) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, content: newContent, is_edited: true } : m))
+        );
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to edit message');
+    }
+  };
+
+  const handleDeleteMessage = async (messageId) => {
+    try {
+      const res = await apiClient.delete(`/messages/${messageId}`);
+      if (res.data?.success) {
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to delete message');
+    }
+  };
+
+  const handleAcknowledgeMemo = async (messageId) => {
+    try {
+      const res = await apiClient.post(`/messages/${messageId}/acknowledge`);
+      if (res.data?.success) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, acknowledgments: res.data.acknowledgments } : m
+          )
+        );
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to acknowledge circular');
+    }
+  };
+
+  const handleSelectTarget = (nextTarget) => {
+    setActiveTarget(nextTarget);
+    setIsMobileSidebarOpen(false);
+  };
+
+  const handleJumpToSearchResult = (res) => {
+    if (res.type === 'channel') {
+      const ch = channels.find((c) => c.id === res.id);
+      if (ch) handleSelectTarget({ type: 'channel', id: ch.id, data: ch });
+    } else if (res.type === 'dm') {
+      const person = staffDirectory.find((s) => s.id === res.id);
+      if (person) handleSelectTarget({ type: 'dm', id: person.id, data: person });
+    }
+  };
+
   const currentPinnedCount = messages.filter((m) => m.is_pinned).length;
   const isChannel = activeTarget?.type === 'channel';
   const isBroadcastReadOnly =
@@ -646,7 +763,7 @@ export default function App() {
     !permissions?.can_post_official_memo;
 
   return (
-    <div className="flex h-screen w-screen bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans">
+    <div className="flex h-screen w-screen bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans relative">
       
       {/* Real-time Toast Banner for Gate Visitors & Urgent Memos */}
       {activeToast && (
@@ -671,32 +788,49 @@ export default function App() {
         </div>
       )}
 
-      {/* Pane 1: Left Navigation & Multi-Tier Channel Sidebar */}
-      <Sidebar
-        channels={channels}
-        staffDirectory={staffDirectory}
-        activeTarget={activeTarget}
-        onSelectTarget={setActiveTarget}
-        onOpenCreateChannel={() => setIsCreateChannelOpen(true)}
-        onOpenGateModal={() => {
-          if (permissions?.is_security_desk) {
-            setIsGateModalOpen(true);
-          } else {
-            setIsRightPanelOpen(true);
-          }
-        }}
-        onOpenDirectory={() => setIsDirectoryOpen(true)}
-        onOpenAddStaff={() => setIsAddStaffOpen(true)}
-        gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
-        darkMode={darkMode}
-        onToggleTheme={() => setDarkMode((d) => !d)}
-        notificationPermission={notificationPermission}
-        soundEnabled={soundEnabled}
-        onEnableNotifications={handleEnableNotifications}
-        onToggleSound={handleToggleSound}
-        canInstallPwa={Boolean(deferredInstallPrompt)}
-        onInstallPwa={handleInstallPwa}
-      />
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileSidebarOpen && (
+        <div
+          onClick={() => setIsMobileSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
+
+      {/* Pane 1: Left Navigation & Multi-Tier Channel Sidebar (Responsive Drawer on Mobile) */}
+      <div
+        className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+          isMobileSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
+        <Sidebar
+          channels={channels}
+          staffDirectory={staffDirectory}
+          activeTarget={activeTarget}
+          onSelectTarget={handleSelectTarget}
+          onOpenCreateChannel={() => { setIsCreateChannelOpen(true); setIsMobileSidebarOpen(false); }}
+          onOpenGateModal={() => {
+            setIsMobileSidebarOpen(false);
+            if (permissions?.is_security_desk) {
+              setIsGateModalOpen(true);
+            } else {
+              setIsRightPanelOpen(true);
+            }
+          }}
+          onOpenDirectory={() => { setIsDirectoryOpen(true); setIsMobileSidebarOpen(false); }}
+          onOpenAddStaff={() => { setIsAddStaffOpen(true); setIsMobileSidebarOpen(false); }}
+          onOpenSettings={() => { setIsSettingsOpen(true); setIsMobileSidebarOpen(false); }}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
+          darkMode={darkMode}
+          onToggleTheme={() => setDarkMode((d) => !d)}
+          notificationPermission={notificationPermission}
+          soundEnabled={soundEnabled}
+          onEnableNotifications={handleEnableNotifications}
+          onToggleSound={handleToggleSound}
+          canInstallPwa={Boolean(deferredInstallPrompt)}
+          onInstallPwa={handleInstallPwa}
+        />
+      </div>
 
       {/* Pane 2: Central Discussion & Message Stream */}
       <main className="flex-1 flex flex-col h-full bg-white dark:bg-slate-900 overflow-hidden min-w-0">
@@ -714,6 +848,12 @@ export default function App() {
           onToggleRightPanel={() => setIsRightPanelOpen((o) => !o)}
           onJoinChannel={handleJoinChannel}
           onLeaveChannel={handleLeaveChannel}
+          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+          onOpenSearch={() => setIsSearchOpen(true)}
+          onReplyToMessage={(msg) => setReplyingTo(msg)}
+          onEditMessage={handleEditMessage}
+          onDeleteMessage={handleDeleteMessage}
+          onAcknowledgeMemo={handleAcknowledgeMemo}
         />
 
         <MessageComposer
@@ -721,30 +861,43 @@ export default function App() {
           channelType={activeTarget?.data?.type}
           isChannel={isChannel}
           readOnly={isBroadcastReadOnly}
-          disabled={!token}
+          disabled={!token || !activeTarget}
+          replyingTo={replyingTo}
+          onCancelReply={() => setReplyingTo(null)}
         />
       </main>
 
-      {/* Pane 3: Right Context & Directory Panel (Collapsible) */}
+      {/* Pane 3: Right Context Panel (Slide-over on < xl, docked pane on xl+) */}
       {isRightPanelOpen && (
-        <RightPanel
-          target={activeTarget}
-          gateAlerts={gateAlerts}
-          onOpenGateModal={() => {
-          if (permissions?.is_security_desk) {
-            setIsGateModalOpen(true);
-          } else {
-            setIsRightPanelOpen(true);
-          }
-        }}
-          onCheckoutVisitor={handleCheckoutVisitor}
-          onSelectStaff={handleSelectStaffForDM}
-          onAddChannelMembers={handleAddChannelMembers}
-          onRemoveChannelMember={handleRemoveChannelMember}
-          staffDirectory={staffDirectory}
-          channelMembers={channelMembers}
-          filesRefreshKey={filesRefreshKey}
-        />
+        <>
+          <div
+            onClick={() => setIsRightPanelOpen(false)}
+            className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px] xl:hidden"
+          />
+          <div className="fixed inset-y-0 right-0 z-40 shadow-2xl xl:static xl:shadow-none">
+            <RightPanel
+              target={activeTarget}
+              gateAlerts={gateAlerts}
+              onOpenGateModal={() => {
+                if (permissions?.is_security_desk) {
+                  setIsGateModalOpen(true);
+                } else {
+                  setIsRightPanelOpen(true);
+                }
+              }}
+              onCheckoutVisitor={handleCheckoutVisitor}
+              onSelectStaff={(m) => {
+                handleSelectStaffForDM(m);
+                if (window.innerWidth < 1280) setIsRightPanelOpen(false);
+              }}
+              onAddChannelMembers={handleAddChannelMembers}
+              onRemoveChannelMember={handleRemoveChannelMember}
+              staffDirectory={staffDirectory}
+              channelMembers={channelMembers}
+              filesRefreshKey={filesRefreshKey}
+            />
+          </div>
+        </>
       )}
 
       {/* Modals */}
@@ -792,6 +945,17 @@ export default function App() {
         }}
         onDepartmentCreated={loadInitialData}
         onStartDM={handleSelectStaffForDM}
+      />
+
+      <ProfileSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+      />
+
+      <SearchMessagesModal
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        onJumpToResult={handleJumpToSearchResult}
       />
 
       <LoginModal

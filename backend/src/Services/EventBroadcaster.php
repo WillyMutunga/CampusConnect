@@ -108,8 +108,9 @@ class EventBroadcaster
                 }
             }
 
-            // 2. Strict channel message / pin scoping: only users with access to that channel
-            if (($eventType === 'message.created' || $eventType === 'message.pinned') && !empty($data['channel_id']) && $currentStaff) {
+            // 2. Strict channel event scoping: only users with access to that channel
+            $channelScopedEvents = ['message.created', 'message.pinned', 'message.updated', 'message.deleted', 'memo.acknowledged'];
+            if (in_array($eventType, $channelScopedEvents, true) && !empty($data['channel_id']) && $currentStaff) {
                 $cid = (string)$data['channel_id'];
                 if (!array_key_exists($cid, $channelAccessCache)) {
                     $channelAccessCache[$cid] = \CampusConnect\Controllers\ChannelController::canAccessChannel($cid, $currentStaff) !== null;
@@ -126,6 +127,15 @@ class EventBroadcaster
                 'recipient_staff_id' => $row['recipient_staff_id'],
                 'created_at' => $row['created_at']
             ];
+        }
+
+        // Opportunistically prune old events (>24 hours) so polling stays fast forever
+        if (random_int(1, 50) === 1) {
+            try {
+                Database::execute("DELETE FROM system_events WHERE created_at < NOW() - INTERVAL '24 hours'");
+            } catch (\Throwable $e) {
+                // non-critical cleanup
+            }
         }
 
         return $filtered;

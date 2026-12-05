@@ -7,7 +7,8 @@ import {
   X, 
   FileText, 
   Lock,
-  AlertCircle
+  AlertCircle,
+  Reply
 } from 'lucide-react';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -18,7 +19,9 @@ export default function MessageComposer({
   disabled = false,
   readOnly = false,
   channelType,
-  isChannel = true
+  isChannel = true,
+  replyingTo = null,
+  onCancelReply
 }) {
   const { staff, permissions } = useAuth();
   const [content, setContent] = useState('');
@@ -106,6 +109,7 @@ export default function MessageComposer({
 
     onSendMessage({
       content: content.trim(),
+      reply_to_id: replyingTo?.id || null,
       is_official_memo: isChannel ? isOfficialMemo : false,
       memo_reference_no: isChannel && isOfficialMemo ? memoRefNo : null,
       memo_priority: isChannel && isOfficialMemo ? memoPriority : 'NORMAL',
@@ -118,6 +122,7 @@ export default function MessageComposer({
     setMemoPriority('NORMAL');
     setAttachments([]);
     setUploadError('');
+    if (onCancelReply) onCancelReply();
   };
 
   const handleKeyDown = (e) => {
@@ -130,6 +135,28 @@ export default function MessageComposer({
   return (
     <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3">
       
+      {/* Reply Quote Preview Banner */}
+      {replyingTo && (
+        <div className="mb-2 px-3 py-2 rounded-lg bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-700/60 flex items-center justify-between text-xs gap-2">
+          <div className="flex items-start space-x-2 min-w-0">
+            <Reply className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 mt-0.5 flex-shrink-0" />
+            <div className="min-w-0">
+              <div className="font-bold text-indigo-800 dark:text-indigo-300 text-[11px]">
+                Replying to {replyingTo.sender_first_name} {replyingTo.sender_last_name}
+              </div>
+              <div className="text-slate-600 dark:text-slate-300 truncate">{replyingTo.content}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white flex-shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Upload Error Alert */}
       {uploadError && (
         <div className="mb-2 px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between">

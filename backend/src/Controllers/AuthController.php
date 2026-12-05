@@ -5,24 +5,71 @@ namespace CampusConnect\Controllers;
 
 use CampusConnect\Database;
 use CampusConnect\Auth\JWT;
-use Exception;
+use Throwable;
 
 class AuthController
 {
+    private const MAX_FAILED_ATTEMPTS = 10;
+    private const LOCKOUT_MINUTES = 15;
+
+    private function ensureLoginAttemptsTable(): void
+    {
+        try {
+            Database::getConnection()->exec("
+                CREATE TABLE IF NOT EXISTS login_attempts (
+                    id BIGSERIAL PRIMARY KEY,
+                    identifier VARCHAR(255) NOT NULL,
+                    ip_address VARCHAR(64) NOT NULL,
+                    attempted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            ");
+        } catch (Throwable $e) {
+            // ignore if already exists
+        }
+    }
+
+    private function getClientIp(): string
+    {
+        $forwarded = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+        if ($forwarded !== '') {
+            return substr(trim(explode(',', $forwarded)[0]), 0, 64);
+        }
+        return substr((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 64);
+    }
+
     /**
      * POST /api/auth/login
      * Accepts: { identifier: "PAY-1001" or email, password: "..." }
      */
     public function login(array $params, array $input): array
     {
-        $identifier = trim($input['identifier'] ?? $input['payroll_number'] ?? $input['email'] ?? '');
-        $password = trim($input['password'] ?? '');
+        $identifier = trim((string)($input['identifier'] ?? $input['payroll_number'] ?? $input['email'] ?? ''));
+        $password = (string)($input['password'] ?? '');
 
-        if (empty($identifier) || empty($password)) {
+        if ($identifier === '' || $password === '') {
             http_response_code(422);
             return [
                 'success' => false,
                 'error' => 'Payroll number/email and password are required'
+            ];
+        }
+
+        $this->ensureLoginAttemptsTable();
+        $ip = $this->getClientIp();
+
+        // Check brute-force rate limit
+        $recentFails = Database::fetchOne("
+            SELECT COUNT(*) as cnt
+            FROM login_attempts
+            WHERE ip_address = :ip
+              AND attempted_at > NOW() - INTERVAL '" . self::LOCKOUT_MINUTES . " minutes'
+        ", ['ip' => $ip]);
+
+        if ((int)($recentFails['cnt'] ?? 0) >= self::MAX_FAILED_ATTEMPTS) {
+            http_response_code(429);
+            return [
+                'success' => false,
+                'error' => 'Too many failed sign-in attempts. Please wait 15 minutes and try again.'
             ];
         }
 
@@ -55,24 +102,27 @@ class AuthController
               AND sp.is_active = TRUE
         ", ['id1' => $identifier, 'id2' => $identifier]);
 
-        if (!$userStaff) {
+        if (!$userStaff || !password_verify($password, $userStaff['password_hash'])) {
+            Database::execute("
+                INSERT INTO login_attempts (identifier, ip_address, attempted_at)
+                VALUES (:identifier, :ip, NOW())
+            ", [
+                'identifier' => substr($identifier, 0, 250),
+                'ip' => $ip
+            ]);
+
             http_response_code(401);
             return [
                 'success' => false,
-                'error' => 'Invalid payroll number/email or inactive staff record'
+                'error' => !$userStaff
+                    ? 'Invalid payroll number/email or inactive staff record'
+                    : 'Incorrect password provided'
             ];
         }
 
-        // Verify password strictly using bcrypt hash
-        if (!password_verify($password, $userStaff['password_hash'])) {
-            http_response_code(401);
-            return [
-                'success' => false,
-                'error' => 'Incorrect password provided'
-            ];
-        }
+        // Clear rate limit records for this IP on successful login
+        Database::execute("DELETE FROM login_attempts WHERE ip_address = :ip", ['ip' => $ip]);
 
-        // Generate JWT token
         $tokenPayload = [
             'user_id' => $userStaff['user_id'],
             'staff_id' => $userStaff['staff_id'],
@@ -81,7 +131,6 @@ class AuthController
         ];
         $token = JWT::generate($tokenPayload);
 
-        // Remove sensitive fields
         unset($userStaff['password_hash']);
 
         return [
@@ -93,6 +142,44 @@ class AuthController
                 'is_security_desk' => in_array($userStaff['user_role'], ['SECURITY_DESK', 'SUPER_ADMIN'], true),
                 'role' => $userStaff['user_role']
             ]
+        ];
+    }
+
+    /**
+     * POST /api/auth/change-password
+     * Allows any authenticated user to change their own password
+     */
+    public function changePassword(array $params, array $input, array $currentStaff): array
+    {
+        $currentPassword = (string)($input['current_password'] ?? '');
+        $newPassword = (string)($input['new_password'] ?? '');
+
+        if ($currentPassword === '' || strlen($newPassword) < 6) {
+            http_response_code(422);
+            return [
+                'success' => false,
+                'error' => 'Current password and a new password (at least 6 characters) are required.'
+            ];
+        }
+
+        $user = Database::fetchOne("SELECT id, password_hash FROM users WHERE id = :id", [
+            'id' => $currentStaff['user_id']
+        ]);
+
+        if (!$user || !password_verify($currentPassword, $user['password_hash'])) {
+            http_response_code(401);
+            return ['success' => false, 'error' => 'Current password is incorrect.'];
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        Database::execute("UPDATE users SET password_hash = :hash WHERE id = :id", [
+            'hash' => $newHash,
+            'id' => $user['id']
+        ]);
+
+        return [
+            'success' => true,
+            'message' => 'Your password has been updated successfully.'
         ];
     }
 
@@ -114,10 +201,20 @@ class AuthController
 
     /**
      * GET /api/auth/demo-accounts
-     * Preloaded personas for 1-click evaluation
+     * Controlled by SHOW_DEMO_LOGIN env var (defaults to true for evaluation)
      */
     public function demoAccounts(): array
     {
+        $envLoader = __DIR__ . '/../../config/env.php';
+        if (is_file($envLoader)) {
+            ($load = require $envLoader)();
+        }
+
+        $showDemo = strtolower((string)(getenv('SHOW_DEMO_LOGIN') ?: 'true'));
+        if ($showDemo === 'false' || $showDemo === '0') {
+            return ['success' => true, 'accounts' => []];
+        }
+
         $accounts = Database::fetchAll("
             SELECT 
                 sp.id as staff_id,
@@ -135,6 +232,7 @@ class AuthController
             JOIN users u ON u.id = sp.user_id
             LEFT JOIN departments d ON d.id = sp.department_id
             WHERE sp.payroll_number IN ('PAY-1000', 'PAY-1001', 'PAY-1002', 'PAY-1003', 'PAY-1004', 'PAY-9001')
+              AND sp.is_active = TRUE
             ORDER BY 
                 CASE u.role 
                     WHEN 'DEAN' THEN 1

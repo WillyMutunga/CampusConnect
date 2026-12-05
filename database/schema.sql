@@ -34,6 +34,8 @@ DROP TABLE IF EXISTS departments CASCADE;
 DROP TABLE IF EXISTS system_events CASCADE;
 DROP TABLE IF EXISTS push_subscriptions CASCADE;
 DROP TABLE IF EXISTS app_settings CASCADE;
+DROP TABLE IF EXISTS memo_acknowledgments CASCADE;
+DROP TABLE IF EXISTS login_attempts CASCADE;
 
 -- ----------------------------------------------------------------------------
 -- 1. DEPARTMENTS
@@ -122,9 +124,11 @@ CREATE TABLE messages (
     sender_id UUID NOT NULL REFERENCES staff_profiles(id) ON DELETE CASCADE,
     recipient_id UUID REFERENCES staff_profiles(id) ON DELETE CASCADE,
     content TEXT NOT NULL,
+    reply_to_id UUID REFERENCES messages(id) ON DELETE SET NULL,
     message_type VARCHAR(30) NOT NULL DEFAULT 'STANDARD' CHECK (message_type IN ('STANDARD', 'OFFICIAL_MEMO', 'GATE_ALERT')),
     is_official_memo BOOLEAN NOT NULL DEFAULT FALSE,
     is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    is_edited BOOLEAN NOT NULL DEFAULT FALSE,
     is_read BOOLEAN NOT NULL DEFAULT FALSE,
     memo_reference_no VARCHAR(50) NULL,
     memo_priority VARCHAR(20) DEFAULT 'NORMAL' CHECK (memo_priority IN ('NORMAL', 'HIGH', 'URGENT')),
@@ -256,3 +260,26 @@ CREATE INDEX idx_system_events_id_time ON system_events (id, created_at);
 
 -- Push subscriptions lookup by staff member
 CREATE INDEX idx_push_subscriptions_staff ON push_subscriptions (staff_id);
+
+-- ----------------------------------------------------------------------------
+-- 13. OFFICIAL MEMO ACKNOWLEDGMENTS
+-- ----------------------------------------------------------------------------
+CREATE TABLE memo_acknowledgments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    staff_id UUID NOT NULL REFERENCES staff_profiles(id) ON DELETE CASCADE,
+    acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_memo_ack UNIQUE (message_id, staff_id)
+);
+CREATE INDEX idx_memo_ack_msg ON memo_acknowledgments (message_id);
+
+-- ----------------------------------------------------------------------------
+-- 14. LOGIN ATTEMPTS (Brute-force rate limiting)
+-- ----------------------------------------------------------------------------
+CREATE TABLE login_attempts (
+    id BIGSERIAL PRIMARY KEY,
+    identifier VARCHAR(255) NOT NULL,
+    ip_address VARCHAR(64) NOT NULL,
+    attempted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_login_attempts_lookup ON login_attempts (ip_address, attempted_at DESC);

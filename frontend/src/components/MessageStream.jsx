@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { 
   Pin, 
   FileText, 
@@ -14,10 +15,24 @@ import {
   PanelRightOpen,
   UserPlus,
   UserMinus,
-  History
+  History,
+  Menu,
+  Search,
+  Reply,
+  Pencil,
+  Trash2,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  X
 } from 'lucide-react';
 
 const COMMON_EMOJIS = ['👍', '👏', '🎓', '📌', '💡', '✅', '🏛️'];
+
+function isImageAttachment(mimeType = '', fileName = '') {
+  if (mimeType.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif)$/i.test(fileName);
+}
 
 export default function MessageStream({
   target,
@@ -32,15 +47,24 @@ export default function MessageStream({
   isRightPanelOpen = true,
   onToggleRightPanel,
   onJoinChannel,
-  onLeaveChannel
+  onLeaveChannel,
+  onOpenMobileMenu,
+  onOpenSearch,
+  onReplyToMessage,
+  onEditMessage,
+  onDeleteMessage,
+  onAcknowledgeMemo
 }) {
+  const { staff } = useAuth();
   const bottomRef = useRef(null);
   const prevLenRef = useRef(0);
   const [activeEmojiPickerMsgId, setActiveEmojiPickerMsgId] = useState(null);
+  const [editingMsgId, setEditingMsgId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [lightboxImage, setLightboxImage] = useState(null);
 
-  // Auto-scroll to bottom only when new messages arrive at the end (not when loading older history)
   useEffect(() => {
-    if (!loadingMore && messages.length >= prevLenRef.current) {
+    if (!loadingMore && messages.length > prevLenRef.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
     prevLenRef.current = messages.length;
@@ -69,66 +93,135 @@ export default function MessageStream({
            date.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
+  const startEdit = (msg) => {
+    setEditingMsgId(msg.id);
+    setEditDraft(msg.content || '');
+  };
+
+  const saveEdit = async (msgId) => {
+    if (!editDraft.trim()) return;
+    await onEditMessage?.(msgId, editDraft.trim());
+    setEditingMsgId(null);
+    setEditDraft('');
+  };
+
   const isChannel = target?.type === 'channel';
   const channelData = isChannel ? target?.data : null;
 
   return (
     <div className="flex-1 flex flex-col h-full bg-white dark:bg-slate-900 overflow-hidden">
       
-      {/* 1. Channel / DM Header Bar */}
-      <div className="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 px-4 flex items-center justify-between flex-shrink-0 z-10">
-        <div className="flex items-center space-x-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-slate-800 flex items-center justify-center border border-indigo-100 dark:border-slate-700 text-indigo-700 dark:text-blue-400 flex-shrink-0">
-            {isChannel ? (
-              channelData?.type === 'CAMPUS_BROADCAST' ? (
-                <Scroll className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              ) : channelData?.type === 'COMMITTEE_PRIVATE' ? (
-                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              ) : (
-                <Building2 className="w-4 h-4" />
-              )
-            ) : (
-              <img
-                src={target?.data?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
-                alt=""
-                className="w-9 h-9 rounded-lg object-cover"
-              />
-            )}
-          </div>
-
-          <div className="min-w-0">
+      {/* Lightbox for inline images */}
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between mb-3 text-white text-xs">
+            <span className="font-semibold truncate">{lightboxImage.file_name}</span>
             <div className="flex items-center space-x-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                {isChannel ? `#${channelData?.name}` : `${target?.data?.first_name} ${target?.data?.last_name}`}
-              </h2>
-              {isChannel && channelData?.type === 'CAMPUS_BROADCAST' && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                  Official Broadcast
-                </span>
-              )}
-              {isChannel && channelData?.member_count !== undefined && (
-                <span className="hidden md:inline-flex items-center space-x-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  <Users className="w-3 h-3" />
-                  <span>{channelData.member_count}</span>
-                </span>
-              )}
-              {!isChannel && (
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                  {target?.data?.payroll_number}
-                </span>
-              )}
+              <a
+                href={lightboxImage.file_url}
+                download={lightboxImage.file_name}
+                onClick={(e) => e.stopPropagation()}
+                className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 flex items-center space-x-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download</span>
+              </a>
+              <button
+                onClick={() => setLightboxImage(null)}
+                className="p-1.5 rounded bg-white/15 hover:bg-white/25"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-lg">
-              {isChannel
-                ? (channelData?.description || 'Departmental communication stream')
-                : `${target?.data?.designation || ''} • ${target?.data?.office_room || 'Campus Office'}`}
-            </p>
           </div>
+          <img
+            src={lightboxImage.file_url}
+            alt={lightboxImage.file_name}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[82vh] max-w-full rounded-xl shadow-2xl object-contain"
+          />
+        </div>
+      )}
+
+      {/* 1. Channel / DM Header Bar */}
+      <div className="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 px-3 sm:px-4 flex items-center justify-between flex-shrink-0 z-10 gap-2">
+        <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
+          {/* Mobile Sidebar Menu Button */}
+          <button
+            onClick={onOpenMobileMenu}
+            title="Open channels & messages"
+            className="lg:hidden p-1.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex-shrink-0"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+
+          {target && (
+            <>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-indigo-50 dark:bg-slate-800 flex items-center justify-center border border-indigo-100 dark:border-slate-700 text-indigo-700 dark:text-blue-400 flex-shrink-0">
+                {isChannel ? (
+                  channelData?.type === 'CAMPUS_BROADCAST' ? (
+                    <Scroll className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  ) : channelData?.type === 'COMMITTEE_PRIVATE' ? (
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <Building2 className="w-4 h-4" />
+                  )
+                ) : (
+                  <img
+                    src={target?.data?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                    alt=""
+                    className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover"
+                  />
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center space-x-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {isChannel ? `#${channelData?.name}` : `${target?.data?.first_name} ${target?.data?.last_name}`}
+                  </h2>
+                  {isChannel && channelData?.type === 'CAMPUS_BROADCAST' && (
+                    <span className="hidden sm:inline text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                      Official Broadcast
+                    </span>
+                  )}
+                  {isChannel && channelData?.member_count !== undefined && (
+                    <span className="hidden md:inline-flex items-center space-x-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      <Users className="w-3 h-3" />
+                      <span>{channelData.member_count}</span>
+                    </span>
+                  )}
+                  {!isChannel && (
+                    <span className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      {target?.data?.payroll_number}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[200px] sm:max-w-md">
+                  {isChannel
+                    ? (channelData?.description || 'Departmental communication stream')
+                    : `${target?.data?.designation || ''} • ${target?.data?.office_room || 'Campus Office'}`}
+                </p>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Header Action Controls */}
-        <div className="flex items-center space-x-2 flex-shrink-0">
+        <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
+          {/* Global Scoped Message Search */}
+          <button
+            onClick={onOpenSearch}
+            title="Search messages & circulars (Ctrl+K)"
+            className="p-1.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
           {isChannel && channelData?.type === 'DEPT_PUBLIC' && (
             channelData.is_member === false ? (
               <button
@@ -142,7 +235,7 @@ export default function MessageStream({
               <button
                 onClick={() => onLeaveChannel?.(channelData.id)}
                 title="Leave department channel"
-                className="hidden sm:flex items-center space-x-1 px-2 py-1.5 rounded-md text-xs font-medium bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 transition-colors"
+                className="hidden md:flex items-center space-x-1 px-2 py-1.5 rounded-md text-xs font-medium bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 transition-colors"
               >
                 <UserMinus className="w-3.5 h-3.5" />
                 <span>Leave</span>
@@ -153,14 +246,15 @@ export default function MessageStream({
           {isChannel && (
             <button
               onClick={onOpenPinnedDrawer}
-              className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
+              className={`flex items-center space-x-1 px-2 sm:px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
                 pinnedCount > 0
                   ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Pin className="w-3.5 h-3.5" />
-              <span>Pinned ({pinnedCount})</span>
+              <span className="hidden sm:inline">Pinned</span>
+              <span>({pinnedCount})</span>
             </button>
           )}
 
@@ -175,9 +269,9 @@ export default function MessageStream({
       </div>
 
       {/* 2. Messages Stream */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-zinc-50/40 dark:bg-slate-900">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3.5 bg-zinc-50/40 dark:bg-slate-900">
         
-        {/* Cursor Pagination Button */}
+        {/* Cursor Pagination */}
         {hasMore && (
           <div className="flex justify-center pb-2">
             <button
@@ -196,15 +290,22 @@ export default function MessageStream({
             <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-3">
               <Building2 className="w-6 h-6 text-slate-400" />
             </div>
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">No Messages Yet</h3>
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              {target ? 'No Messages Yet' : 'Welcome to CampusConnect'}
+            </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
-              This academic communication stream is ready. Start the discussion or publish official notices below.
+              {target
+                ? 'Start the conversation below — attach documents, reply to messages, or publish official notices.'
+                : 'Select a channel or direct message from the sidebar to begin.'}
             </p>
           </div>
         ) : (
           messages.map((msg) => {
             const isOfficial = Boolean(msg.is_official_memo);
             const isGateAlert = msg.message_type === 'GATE_ALERT';
+            const isMine = msg.sender_id === staff?.id;
+            const canDelete = isMine || staff?.user_role === 'SUPER_ADMIN' || channelData?.my_role === 'ADMIN';
+            const isEditing = editingMsgId === msg.id;
 
             // System Visitor Notification Card (Gate Desk)
             if (isGateAlert) {
@@ -213,13 +314,13 @@ export default function MessageStream({
                   key={msg.id}
                   className="rounded-xl p-4 bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-500/40 shadow-sm"
                 >
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-amber-200/80 dark:border-amber-500/20">
+                  <div className="flex items-center justify-between flex-wrap gap-2 pb-2 mb-2 border-b border-amber-200/80 dark:border-amber-500/20">
                     <div className="flex items-center space-x-2">
                       <div className="w-6 h-6 rounded-md bg-amber-500 text-white flex items-center justify-center">
                         <ShieldAlert className="w-3.5 h-3.5" />
                       </div>
                       <span className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                        Campus Security Gate Desk — Visitor Arrival Notice
+                        Campus Security Gate Desk — Visitor Arrival
                       </span>
                     </div>
                     <div className="flex items-center space-x-2">
@@ -242,6 +343,9 @@ export default function MessageStream({
                 </div>
               );
             }
+
+            const imageFiles = (msg.attachments || []).filter((f) => isImageAttachment(f.mime_type, f.file_name));
+            const docFiles = (msg.attachments || []).filter((f) => !isImageAttachment(f.mime_type, f.file_name));
 
             return (
               <div
@@ -286,19 +390,19 @@ export default function MessageStream({
 
                 {/* Sender Info & Content */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start space-x-3 min-w-0 flex-1">
+                  <div className="flex items-start space-x-2.5 sm:space-x-3 min-w-0 flex-1">
                     <img
                       src={msg.sender_avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
                       alt=""
-                      className="w-9 h-9 rounded-full object-cover flex-shrink-0 ring-2 ring-slate-200 dark:ring-slate-700"
+                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover flex-shrink-0 ring-2 ring-slate-200 dark:ring-slate-700"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center space-x-2 flex-wrap gap-y-0.5">
+                      <div className="flex items-center space-x-1.5 sm:space-x-2 flex-wrap gap-y-0.5">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
                           {msg.sender_first_name} {msg.sender_last_name}
                         </span>
 
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-blue-400 border border-indigo-100 dark:border-slate-700">
+                        <span className="hidden sm:inline text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-blue-400 border border-indigo-100 dark:border-slate-700">
                           {msg.sender_designation}
                         </span>
 
@@ -317,23 +421,95 @@ export default function MessageStream({
                         <span className="text-[11px] text-slate-400">
                           {formatTimestamp(msg.created_at)}
                         </span>
+
+                        {msg.is_edited && (
+                          <span className="text-[10px] italic text-slate-400">(edited)</span>
+                        )}
+
+                        {/* DM Delivery / Read Receipt Ticks (WhatsApp style) */}
+                        {!isChannel && isMine && (
+                          <span
+                            title={msg.is_read ? 'Read' : 'Delivered'}
+                            className={`inline-flex items-center ${msg.is_read ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`}
+                          >
+                            {msg.is_read ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+                          </span>
+                        )}
                       </div>
 
-                      {/* Message Content (safe text rendering, preserves multiline formatting) */}
-                      <div
-                        className={`mt-1.5 text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed break-words whitespace-pre-wrap ${
-                          isOfficial
-                            ? 'font-serif text-slate-900 dark:text-amber-50/95 bg-white/80 dark:bg-slate-950/50 p-3.5 rounded-lg border border-amber-200/80 dark:border-amber-500/20'
-                            : ''
-                        }`}
-                      >
-                        {msg.content}
-                      </div>
+                      {/* Quoted Reply Reference */}
+                      {msg.reply_to && (
+                        <div className="mt-1.5 mb-1 pl-2.5 py-1 pr-2 rounded-md bg-slate-100/90 dark:bg-slate-800/80 border-l-2 border-indigo-600 text-[11px] text-slate-600 dark:text-slate-300">
+                          <div className="font-bold text-indigo-700 dark:text-indigo-400 text-[10px]">
+                            Replying to {msg.reply_to.sender_name}
+                          </div>
+                          <div className="truncate">{msg.reply_to.content}</div>
+                        </div>
+                      )}
 
-                      {/* File Attachments */}
-                      {msg.attachments && msg.attachments.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {msg.attachments.map((file) => (
+                      {/* Inline Editor OR Message Text */}
+                      {isEditing ? (
+                        <div className="mt-1.5 space-y-1.5">
+                          <textarea
+                            rows={2}
+                            value={editDraft}
+                            onChange={(e) => setEditDraft(e.target.value)}
+                            className="w-full bg-zinc-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white p-2 rounded-lg border border-indigo-500 focus:outline-none resize-none"
+                          />
+                          <div className="flex items-center space-x-2 text-[11px]">
+                            <button
+                              onClick={() => saveEdit(msg.id)}
+                              className="px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-semibold"
+                            >
+                              Save Changes
+                            </button>
+                            <button
+                              onClick={() => setEditingMsgId(null)}
+                              className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className={`mt-1.5 text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed break-words whitespace-pre-wrap ${
+                            isOfficial
+                              ? 'font-serif text-slate-900 dark:text-amber-50/95 bg-white/80 dark:bg-slate-950/50 p-3.5 rounded-lg border border-amber-200/80 dark:border-amber-500/20'
+                              : ''
+                          }`}
+                        >
+                          {msg.content}
+                        </div>
+                      )}
+
+                      {/* Inline Image Thumbnails */}
+                      {imageFiles.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {imageFiles.map((img) => (
+                            <button
+                              key={img.id}
+                              type="button"
+                              onClick={() => setLightboxImage(img)}
+                              className="group/img relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-w-xs hover:ring-2 hover:ring-indigo-500 transition-all"
+                            >
+                              <img
+                                src={img.file_url}
+                                alt={img.file_name}
+                                className="max-h-52 object-cover bg-slate-100 dark:bg-slate-800"
+                              />
+                              <div className="absolute bottom-0 inset-x-0 bg-slate-950/60 text-white text-[10px] px-2 py-1 truncate opacity-0 group-hover/img:opacity-100 transition-opacity">
+                                {img.file_name}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Document Attachments */}
+                      {docFiles.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {docFiles.map((file) => (
                             <a
                               key={file.id}
                               href={file.file_url}
@@ -356,6 +532,33 @@ export default function MessageStream({
                               <Download className="w-3.5 h-3.5 text-slate-400 group-hover/file:text-indigo-700 dark:group-hover/file:text-white flex-shrink-0" />
                             </a>
                           ))}
+                        </div>
+                      )}
+
+                      {/* Official Circular Read Acknowledgment Bar */}
+                      {isOfficial && (
+                        <div className="mt-3 pt-2.5 border-t border-amber-200/70 dark:border-amber-500/20 flex items-center justify-between flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={msg.acknowledgments?.user_acknowledged}
+                            onClick={() => onAcknowledgeMemo?.(msg.id)}
+                            className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-colors border ${
+                              msg.acknowledgments?.user_acknowledged
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40 cursor-default'
+                                : 'bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-700 shadow-sm'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{msg.acknowledgments?.user_acknowledged ? 'Circular Acknowledged' : 'Acknowledge Receipt'}</span>
+                          </button>
+
+                          <span
+                            title={msg.acknowledgments?.names ? `Acknowledged by: ${msg.acknowledgments.names}` : 'No acknowledgments yet'}
+                            className="text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                          >
+                            {msg.acknowledgments?.count || 0} staff acknowledged
+                            {msg.acknowledgments?.names ? ` (${msg.acknowledgments.names})` : ''}
+                          </span>
                         </div>
                       )}
 
@@ -408,12 +611,44 @@ export default function MessageStream({
                     </div>
                   </div>
 
-                  {/* Pin Action */}
-                  {isChannel && (
-                    <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                  {/* Message Hover Actions: Reply, Edit, Delete, Pin */}
+                  <div className="flex items-center space-x-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-shrink-0">
+                    <button
+                      onClick={() => onReplyToMessage?.(msg)}
+                      title="Reply to message"
+                      className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      <Reply className="w-3.5 h-3.5" />
+                    </button>
+
+                    {isMine && !isEditing && (
+                      <button
+                        onClick={() => startEdit(msg)}
+                        title="Edit message"
+                        className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {canDelete && (
+                      <button
+                        onClick={() => {
+                          if (window.confirm('Delete this message permanently?')) {
+                            onDeleteMessage?.(msg.id);
+                          }
+                        }}
+                        title="Delete message"
+                        className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {isChannel && (
                       <button
                         onClick={() => onTogglePin(msg.id)}
-                        title={msg.is_pinned ? 'Unpin message' : 'Pin message to channel'}
+                        title={msg.is_pinned ? 'Unpin message' : 'Pin message'}
                         className={`p-1.5 rounded-md transition-colors ${
                           msg.is_pinned
                             ? 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20'
@@ -422,8 +657,8 @@ export default function MessageStream({
                       >
                         <Pin className="w-3.5 h-3.5" />
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
             );

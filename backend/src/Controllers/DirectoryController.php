@@ -429,4 +429,135 @@ class DirectoryController
             'department' => $dept
         ];
     }
+
+    /**
+     * PUT /api/staff/me
+     * Self-service profile update for the logged-in staff member
+     */
+    public function updateMyProfile(array $params, array $input, array $currentStaff): array
+    {
+        $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
+        $phone = trim((string)($input['phone'] ?? $currentStaff['phone'] ?? ''));
+        $officeRoom = trim((string)($input['office_room'] ?? $currentStaff['office_room'] ?? ''));
+        $consultationHours = trim((string)($input['consultation_hours'] ?? $currentStaff['consultation_hours'] ?? ''));
+        $teachingUnits = trim((string)($input['teaching_units'] ?? $currentStaff['teaching_units'] ?? ''));
+        $avatarUrl = trim((string)($input['avatar_url'] ?? $currentStaff['avatar_url'] ?? ''));
+
+        Database::execute("
+            UPDATE staff_profiles
+            SET phone = :phone,
+                office_room = :office_room,
+                consultation_hours = :consultation_hours,
+                teaching_units = :teaching_units,
+                avatar_url = :avatar_url
+            WHERE id = :id
+        ", [
+            'phone' => $phone !== '' ? $phone : null,
+            'office_room' => $officeRoom !== '' ? $officeRoom : null,
+            'consultation_hours' => $consultationHours !== '' ? $consultationHours : null,
+            'teaching_units' => $teachingUnits !== '' ? $teachingUnits : null,
+            'avatar_url' => $avatarUrl !== '' ? $avatarUrl : null,
+            'id' => $staffId
+        ]);
+
+        $updated = Database::fetchOne("
+            SELECT 
+                sp.*,
+                u.email,
+                u.role as user_role,
+                d.name as department_name,
+                d.code as department_code
+            FROM staff_profiles sp
+            JOIN users u ON u.id = sp.user_id
+            LEFT JOIN departments d ON d.id = sp.department_id
+            WHERE sp.id = :id
+        ", ['id' => $staffId]);
+
+        return [
+            'success' => true,
+            'message' => 'Profile updated successfully.',
+            'staff' => $updated
+        ];
+    }
+
+    /**
+     * PUT /api/staff/{id}
+     * Admin / Dean / Registrar staff record management (role, department, designation, active status)
+     */
+    public function updateStaff(array $params, array $input, array $currentStaff): array
+    {
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can modify staff accounts.'];
+        }
+
+        $targetStaffId = $params['id'];
+        $existing = Database::fetchOne("SELECT * FROM staff_profiles WHERE id = :id", ['id' => $targetStaffId]);
+        if (!$existing) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Staff profile not found.'];
+        }
+
+        $designation = isset($input['designation']) ? trim((string)$input['designation']) : $existing['designation'];
+        $departmentId = array_key_exists('department_id', $input) ? ($input['department_id'] ?: null) : $existing['department_id'];
+        $isActive = array_key_exists('is_active', $input) ? (bool)$input['is_active'] : (bool)$existing['is_active'];
+
+        Database::execute("
+            UPDATE staff_profiles
+            SET designation = :designation,
+                department_id = :department_id,
+                is_active = :is_active
+            WHERE id = :id
+        ", [
+            'designation' => $designation,
+            'department_id' => $departmentId,
+            'is_active' => $isActive ? 'TRUE' : 'FALSE',
+            'id' => $targetStaffId
+        ]);
+
+        if (!empty($input['role'])) {
+            $role = strtoupper(trim((string)$input['role']));
+            $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK'];
+            if (in_array($role, $validRoles, true)) {
+                Database::execute("UPDATE users SET role = :role WHERE id = :uid", [
+                    'role' => $role,
+                    'uid' => $existing['user_id']
+                ]);
+            }
+        }
+
+        return ['success' => true, 'message' => 'Staff record updated successfully.'];
+    }
+
+    /**
+     * POST /api/staff/{id}/reset-password
+     * Admin / Dean / Registrar password reset for a colleague
+     */
+    public function resetPassword(array $params, array $input, array $currentStaff): array
+    {
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can reset staff passwords.'];
+        }
+
+        $targetStaffId = $params['id'];
+        $newPassword = (string)($input['new_password'] ?? '');
+        if (strlen($newPassword) < 6) {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'New password must be at least 6 characters.'];
+        }
+
+        $existing = Database::fetchOne("SELECT user_id FROM staff_profiles WHERE id = :id", ['id' => $targetStaffId]);
+        if (!$existing) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Staff profile not found.'];
+        }
+
+        Database::execute("UPDATE users SET password_hash = :hash WHERE id = :uid", [
+            'hash' => password_hash($newPassword, PASSWORD_BCRYPT),
+            'uid' => $existing['user_id']
+        ]);
+
+        return ['success' => true, 'message' => 'Staff password has been reset.'];
+    }
 }

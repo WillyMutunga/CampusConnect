@@ -50,6 +50,7 @@ $router = new Router();
 $router->post('/api/auth/login', [AuthController::class, 'login'], false);
 $router->get('/api/auth/demo-accounts', [AuthController::class, 'demoAccounts'], false);
 $router->get('/api/auth/me', [AuthController::class, 'me'], true);
+$router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], true);
 
 // ============================================================================
 // 2. CHANNELS
@@ -68,19 +69,26 @@ $router->get('/api/channels/{id}/files', [ChannelController::class, 'files'], tr
 // ============================================================================
 // 3. MESSAGES & MEMOS
 // ============================================================================
+$router->get('/api/messages/search', [MessageController::class, 'search'], true);
 $router->get('/api/channels/{id}/messages', [MessageController::class, 'index'], true);
 $router->post('/api/channels/{id}/messages', [MessageController::class, 'store'], true);
 $router->get('/api/direct-messages/{staffId}', [MessageController::class, 'directMessages'], true);
 $router->post('/api/direct-messages/{staffId}', [MessageController::class, 'sendDirectMessage'], true);
 $router->post('/api/direct-messages/{staffId}/read', [MessageController::class, 'markDirectMessagesRead'], true);
+$router->put('/api/messages/{id}', [MessageController::class, 'update'], true);
+$router->delete('/api/messages/{id}', [MessageController::class, 'destroy'], true);
 $router->post('/api/messages/{id}/pin', [MessageController::class, 'togglePin'], true);
 $router->post('/api/messages/{id}/reactions', [MessageController::class, 'toggleReaction'], true);
+$router->post('/api/messages/{id}/acknowledge', [MessageController::class, 'acknowledge'], true);
 
 // ============================================================================
 // 4. DIRECTORY & PRESENCE
 // ============================================================================
 $router->get('/api/staff', [DirectoryController::class, 'index'], true);
 $router->post('/api/staff', [DirectoryController::class, 'storeStaff'], true);
+$router->put('/api/staff/me', [DirectoryController::class, 'updateMyProfile'], true);
+$router->put('/api/staff/{id}', [DirectoryController::class, 'updateStaff'], true);
+$router->post('/api/staff/{id}/reset-password', [DirectoryController::class, 'resetPassword'], true);
 $router->get('/api/departments', [DirectoryController::class, 'departments'], true);
 $router->post('/api/departments', [DirectoryController::class, 'storeDepartment'], true);
 $router->post('/api/staff/status', [DirectoryController::class, 'updateStatus'], true);
