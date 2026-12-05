@@ -113,42 +113,200 @@ export default function Sidebar({
   return (
     <aside className="w-full lg:w-72 bg-zinc-50 dark:bg-slate-950 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col h-full select-none text-slate-700 dark:text-slate-300 flex-shrink-0">
       
-      {/* 1. Portal Brand & Presence Header */}
-      <div className="p-3.5 lg:p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+      {/* 1A. Mobile Ultra-Compact Header (< lg): 1 sleek bar + 1 slim filter input (~94px total) */}
+      <div className="lg:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+        <div className="px-3 py-2 flex items-center justify-between gap-2 relative">
+          {/* Left: Avatar (tap for status & role menu) + Brand */}
+          <button
+            type="button"
+            onClick={() => setShowStatusDropdown((v) => !v)}
+            className="flex items-center space-x-2.5 min-w-0 text-left"
+          >
+            <div className="relative flex-shrink-0">
+              <img
+                src={staff?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                alt={staff?.first_name || 'Staff'}
+                className="w-8 h-8 rounded-full object-cover ring-2 ring-indigo-100 dark:ring-slate-700"
+              />
+              <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ${currentStatus.color} ring-2 ring-white dark:ring-slate-950`} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center space-x-1">
+                <span className="font-bold text-slate-900 dark:text-white text-[15px] leading-tight tracking-tight truncate">
+                  CampusConnect
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                {staff ? `${staff.first_name} • ${currentStatus.label}` : 'Connecting...'}
+              </p>
+            </div>
+          </button>
+
+          {/* Right: Compact Icon Actions */}
+          <div className="flex items-center space-x-1 flex-shrink-0">
+            {onOpenSearch && (
+              <button
+                onClick={onOpenSearch}
+                title="Search messages & circulars"
+                className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 transition-colors"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={onOpenDirectory}
+              title="Staff Directory"
+              className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 transition-colors"
+            >
+              <Users className="w-4 h-4" />
+            </button>
+            {permissions?.can_post_official_memo && (
+              <button
+                onClick={onOpenAddStaff}
+                title="Add Staff Member"
+                className="p-2 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 active:bg-indigo-200 transition-colors"
+              >
+                <UserPlus className="w-4 h-4" />
+              </button>
+            )}
+            {(isSecurityDesk || gateAlertCount > 0) && (
+              <button
+                onClick={onOpenGateModal}
+                title={isSecurityDesk ? 'Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting`}
+                className="relative p-2 rounded-full text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4" />
+                {gateAlertCount > 0 && (
+                  <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">
+                    {gateAlertCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Mobile Profile, Status & Demo Switcher Popover */}
+          {showStatusDropdown && (
+            <div className="absolute top-full left-3 right-3 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-2 z-50 max-h-[70dvh] overflow-y-auto">
+              <div className="px-3 pb-2 mb-1 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {staff ? `${staff.first_name} ${staff.last_name}` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {staff?.user_role} • {staff?.payroll_number} {staff?.department_code ? `• ${staff.department_code}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStatusDropdown(false)}
+                  className="p-1 rounded text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-3 py-1 text-[10px] uppercase font-bold text-slate-400">
+                Presence Status
+              </div>
+              {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+                <button
+                  key={key}
+                  onClick={() => {
+                    updateStatus(key);
+                    setShowStatusDropdown(false);
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs flex items-center space-x-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${cfg.color}`} />
+                  <span>{cfg.label}</span>
+                  {staff?.status === key && <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 ml-auto" />}
+                </button>
+              ))}
+
+              {isDemoUser && demoAccounts.length > 0 && (
+                <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 px-2">
+                  <div className="px-1.5 py-1 text-[10px] uppercase font-bold text-slate-400">
+                    Switch Demo Persona
+                  </div>
+                  {demoAccounts.map(acc => (
+                    <button
+                      key={acc.payroll_number}
+                      onClick={() => {
+                        switchPersona(acc.payroll_number);
+                        setShowStatusDropdown(false);
+                      }}
+                      className={`w-full text-left p-1.5 rounded-lg flex items-center space-x-2 text-xs ${
+                        staff?.payroll_number === acc.payroll_number
+                          ? 'bg-indigo-50 dark:bg-indigo-600/30 text-indigo-900 dark:text-white font-semibold'
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <img src={acc.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold truncate">{acc.first_name} {acc.last_name}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{acc.user_role} • {acc.payroll_number}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Slim Mobile Filter Input */}
+        <div className="px-3 pb-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Filter channels or staff..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-zinc-100 dark:bg-slate-900 text-base text-slate-900 dark:text-white placeholder-slate-400 pl-8 pr-8 py-1.5 rounded-full border border-transparent focus:bg-white dark:focus:bg-slate-900 focus:border-indigo-500 focus:outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 1B. Desktop Portal Brand & Presence Header (lg+) */}
+      <div className="hidden lg:block p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
         <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center space-x-2.5 lg:space-x-2 min-w-0">
-            <div className="w-9 h-9 lg:w-8 lg:h-8 rounded-xl lg:rounded-lg bg-gradient-to-br from-blue-700 to-indigo-700 flex items-center justify-center shadow-sm flex-shrink-0">
-              <Building2 className="w-5 h-5 lg:w-4 lg:h-4 text-white" />
+          <div className="flex items-center space-x-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-700 to-indigo-700 flex items-center justify-center shadow-sm flex-shrink-0">
+              <Building2 className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center space-x-1.5">
-                <span className="font-bold text-slate-900 dark:text-white text-base lg:text-sm tracking-tight">CampusConnect</span>
+                <span className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">CampusConnect</span>
                 <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">
                   ACAD
                 </span>
               </div>
-              <p className="text-xs lg:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
                 {staff?.department_name || 'Academic Intranet Portal'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-1.5 lg:space-x-1 flex-shrink-0">
-            {onOpenSearch && (
-              <button
-                onClick={onOpenSearch}
-                title="Search all messages & circulars"
-                className="lg:hidden p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-            )}
+          <div className="flex items-center space-x-1 flex-shrink-0">
             {/* Gate Alert Quick Trigger */}
             {(isSecurityDesk || gateAlertCount > 0) && (
               <button
                 onClick={onOpenGateModal}
                 title={isSecurityDesk ? 'Campus Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting for you`}
-                className="relative p-2 lg:p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors"
+                className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors"
               >
                 <ShieldAlert className="w-4 h-4" />
                 {gateAlertCount > 0 && (
@@ -282,32 +440,32 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* 2. Search & Directory Actions */}
-      <div className="p-3 lg:p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+      {/* 2. Desktop Search & Directory Actions (lg+) */}
+      <div className="hidden lg:block p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
         <div className="relative">
-          <Search className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-slate-400 absolute left-3 lg:left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Filter channels, staff, room..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white dark:bg-slate-900 text-base lg:text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-9 lg:pl-8 pr-3 py-2 lg:py-1.5 rounded-lg lg:rounded-md border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600 transition-colors"
+            className="w-full bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-8 pr-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600 transition-colors"
           />
         </div>
-        <div className={`grid gap-2 lg:gap-1.5 ${permissions?.can_post_official_memo ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <div className={`grid gap-1.5 ${permissions?.can_post_official_memo ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <button
             onClick={onOpenDirectory}
-            className="flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-2.5 lg:px-2 rounded-lg lg:rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm lg:text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+            className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
           >
-            <Users className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Directory</span>
           </button>
           {permissions?.can_post_official_memo && (
             <button
               onClick={onOpenAddStaff}
-              className="flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-2.5 lg:px-2 rounded-lg lg:rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-sm lg:text-xs font-semibold transition-colors shadow-sm"
+              className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold transition-colors shadow-sm"
             >
-              <UserPlus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+              <UserPlus className="w-3.5 h-3.5" />
               <span>Add Staff</span>
             </button>
           )}
