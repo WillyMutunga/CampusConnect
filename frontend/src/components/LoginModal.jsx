@@ -31,8 +31,8 @@ export default function LoginModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 dark:bg-slate-950/90 backdrop-blur-md">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-6 text-xs text-slate-700 dark:text-slate-300">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 dark:bg-slate-950/90 backdrop-blur-md">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 sm:p-6 text-xs text-slate-700 dark:text-slate-300">
         
         <div className="text-center mb-6">
           <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-700 to-indigo-700 mx-auto flex items-center justify-center text-white shadow-md mb-3">
@@ -60,7 +60,7 @@ export default function LoginModal({ isOpen, onClose }) {
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="PAY-1001"
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-600"
             />
           </div>
 
@@ -73,7 +73,7 @@ export default function LoginModal({ isOpen, onClose }) {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
             />
           </div>
 

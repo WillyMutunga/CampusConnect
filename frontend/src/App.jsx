@@ -50,7 +50,8 @@ export default function App() {
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  // WhatsApp/Slack Mobile 2-screen navigation ('list' = full-screen Chats/Channels, 'chat' = full-screen Conversation)
+  const [mobileView, setMobileView] = useState('list');
   const [replyingTo, setReplyingTo] = useState(null);
   const [filesRefreshKey, setFilesRefreshKey] = useState(0);
 
@@ -65,6 +66,7 @@ export default function App() {
     setNextCursor(null);
     setHasMore(false);
     setReplyingTo(null);
+    setMobileView('list');
   }, [staff?.id, token]);
 
   // Clear reply quote when switching conversations
@@ -136,10 +138,16 @@ export default function App() {
       } else if (msg.type === 'CAMPUS_OPEN_TARGET') {
         if (msg.target_type === 'channel' && msg.target_id) {
           const ch = channelsRef.current.find((c) => c.id === msg.target_id);
-          if (ch) setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+          if (ch) {
+            setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+            setMobileView('chat');
+          }
         } else if (msg.target_type === 'dm' && msg.target_id) {
           const person = staffDirRef.current.find((s) => s.id === msg.target_id);
-          if (person) setActiveTarget({ type: 'dm', id: person.id, data: person });
+          if (person) {
+            setActiveTarget({ type: 'dm', id: person.id, data: person });
+            setMobileView('chat');
+          }
         }
       }
     };
@@ -180,12 +188,14 @@ export default function App() {
       const person = staffDirectory.find((s) => s.id === dmParam);
       if (person) {
         setActiveTarget({ type: 'dm', id: person.id, data: person });
+        setMobileView('chat');
         window.history.replaceState({}, '', '/');
       }
     } else if (chanParam && channels.length > 0) {
       const ch = channels.find((c) => c.id === chanParam);
       if (ch) {
         setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+        setMobileView('chat');
         window.history.replaceState({}, '', '/');
       }
     }
@@ -395,7 +405,10 @@ export default function App() {
                 urgent: data.message_type === 'GATE_ALERT',
                 onClick: () => {
                   const person = staffDirRef.current.find((s) => s.id === data.sender_id);
-                  if (person) setActiveTarget({ type: 'dm', id: person.id, data: person });
+                  if (person) {
+                    setActiveTarget({ type: 'dm', id: person.id, data: person });
+                    setMobileView('chat');
+                  }
                 }
               });
             } else if (data.channel_id) {
@@ -408,7 +421,10 @@ export default function App() {
                 tag: `msg-${data.id}`,
                 urgent: Boolean(data.is_official_memo && data.memo_priority === 'URGENT'),
                 onClick: () => {
-                  if (ch) setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+                  if (ch) {
+                    setActiveTarget({ type: 'channel', id: ch.id, data: ch });
+                    setMobileView('chat');
+                  }
                 }
               });
             }
@@ -644,6 +660,7 @@ export default function App() {
         const created = fetched.find((c) => c.id === newChannelId);
         if (created) {
           setActiveTarget({ type: 'channel', id: created.id, data: created });
+          setMobileView('chat');
         }
       }
     } catch {
@@ -667,6 +684,7 @@ export default function App() {
   const handleSelectStaffForDM = (member) => {
     const fullRecord = staffDirectory.find((s) => s.id === member.id) || member;
     setActiveTarget({ type: 'dm', id: fullRecord.id, data: fullRecord });
+    setMobileView('chat');
   };
 
   const handleEnableNotifications = async () => {
@@ -742,7 +760,7 @@ export default function App() {
 
   const handleSelectTarget = (nextTarget) => {
     setActiveTarget(nextTarget);
-    setIsMobileSidebarOpen(false);
+    setMobileView('chat');
   };
 
   const handleJumpToSearchResult = (res) => {
@@ -756,6 +774,9 @@ export default function App() {
   };
 
   const currentPinnedCount = messages.filter((m) => m.is_pinned).length;
+  const totalUnreadCount =
+    channels.reduce((sum, c) => sum + (c.unread_count || 0), 0) +
+    staffDirectory.reduce((sum, s) => sum + (s.unread_dm_count || 0), 0);
   const isChannel = activeTarget?.type === 'channel';
   const isBroadcastReadOnly =
     isChannel &&
@@ -763,11 +784,11 @@ export default function App() {
     !permissions?.can_post_official_memo;
 
   return (
-    <div className="flex h-screen w-screen bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans relative">
+    <div className="flex h-[100dvh] w-full bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans relative">
       
       {/* Real-time Toast Banner for Gate Visitors & Urgent Memos */}
       {activeToast && (
-        <div className="fixed top-4 right-4 z-50 max-w-sm p-4 rounded-xl bg-white dark:bg-slate-900 border-2 border-amber-500 shadow-2xl">
+        <div className="fixed top-3 inset-x-3 sm:inset-x-auto sm:top-4 sm:right-4 z-50 sm:max-w-sm p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border-2 border-amber-500 shadow-2xl">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-start space-x-2.5">
               <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -788,38 +809,25 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Sidebar Backdrop */}
-      {isMobileSidebarOpen && (
-        <div
-          onClick={() => setIsMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
-        />
-      )}
-
-      {/* Pane 1: Left Navigation & Multi-Tier Channel Sidebar (Responsive Drawer on Mobile) */}
-      <div
-        className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
-          isMobileSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-        }`}
-      >
+      {/* Pane 1: Left Navigation & Chats List (Full-screen on mobile when mobileView==='list'; docked left pane on lg+) */}
+      <div className={`${mobileView === 'list' ? 'flex' : 'hidden'} lg:flex w-full lg:w-72 h-full flex-shrink-0`}>
         <Sidebar
           channels={channels}
           staffDirectory={staffDirectory}
           activeTarget={activeTarget}
           onSelectTarget={handleSelectTarget}
-          onOpenCreateChannel={() => { setIsCreateChannelOpen(true); setIsMobileSidebarOpen(false); }}
+          onOpenCreateChannel={() => setIsCreateChannelOpen(true)}
           onOpenGateModal={() => {
-            setIsMobileSidebarOpen(false);
             if (permissions?.is_security_desk) {
               setIsGateModalOpen(true);
             } else {
               setIsRightPanelOpen(true);
             }
           }}
-          onOpenDirectory={() => { setIsDirectoryOpen(true); setIsMobileSidebarOpen(false); }}
-          onOpenAddStaff={() => { setIsAddStaffOpen(true); setIsMobileSidebarOpen(false); }}
-          onOpenSettings={() => { setIsSettingsOpen(true); setIsMobileSidebarOpen(false); }}
-          onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          onOpenDirectory={() => setIsDirectoryOpen(true)}
+          onOpenAddStaff={() => setIsAddStaffOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSearch={() => setIsSearchOpen(true)}
           gateAlertCount={gateAlerts.filter((a) => a.status === 'CHECKED_IN').length}
           darkMode={darkMode}
           onToggleTheme={() => setDarkMode((d) => !d)}
@@ -832,8 +840,8 @@ export default function App() {
         />
       </div>
 
-      {/* Pane 2: Central Discussion & Message Stream */}
-      <main className="flex-1 flex flex-col h-full bg-white dark:bg-slate-900 overflow-hidden min-w-0">
+      {/* Pane 2: Central Discussion & Message Stream (Full-screen on mobile when mobileView==='chat'; always visible on lg+) */}
+      <main className={`${mobileView === 'chat' ? 'flex' : 'hidden'} lg:flex flex-1 flex-col h-full bg-white dark:bg-slate-900 overflow-hidden min-w-0`}>
         <MessageStream
           target={activeTarget}
           messages={messages}
@@ -848,7 +856,8 @@ export default function App() {
           onToggleRightPanel={() => setIsRightPanelOpen((o) => !o)}
           onJoinChannel={handleJoinChannel}
           onLeaveChannel={handleLeaveChannel}
-          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+          onBackToList={() => setMobileView('list')}
+          totalUnreadCount={totalUnreadCount}
           onOpenSearch={() => setIsSearchOpen(true)}
           onReplyToMessage={(msg) => setReplyingTo(msg)}
           onEditMessage={handleEditMessage}
@@ -867,14 +876,14 @@ export default function App() {
         />
       </main>
 
-      {/* Pane 3: Right Context Panel (Slide-over on < xl, docked pane on xl+) */}
+      {/* Pane 3: Right Context Panel (Full-screen overlay on mobile, slide-over on tablet, docked pane on xl+) */}
       {isRightPanelOpen && (
         <>
           <div
             onClick={() => setIsRightPanelOpen(false)}
             className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px] xl:hidden"
           />
-          <div className="fixed inset-y-0 right-0 z-40 shadow-2xl xl:static xl:shadow-none">
+          <div className="fixed inset-0 sm:inset-y-0 sm:right-0 sm:left-auto z-40 shadow-2xl xl:static xl:shadow-none">
             <RightPanel
               target={activeTarget}
               gateAlerts={gateAlerts}
@@ -895,6 +904,7 @@ export default function App() {
               staffDirectory={staffDirectory}
               channelMembers={channelMembers}
               filesRefreshKey={filesRefreshKey}
+              onClose={() => setIsRightPanelOpen(false)}
             />
           </div>
         </>

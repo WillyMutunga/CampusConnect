@@ -28,7 +28,8 @@ export default function RightPanel({
   onRemoveChannelMember,
   staffDirectory = [],
   channelMembers = [],
-  filesRefreshKey = 0
+  filesRefreshKey = 0,
+  onClose
 }) {
   const { staff, permissions } = useAuth();
   const [channelFiles, setChannelFiles] = useState([]);
@@ -100,13 +101,13 @@ export default function RightPanel({
   };
 
   return (
-    <aside className="w-80 border-l border-slate-200 dark:border-slate-800 bg-zinc-50 dark:bg-slate-950 flex flex-col h-full overflow-hidden text-slate-700 dark:text-slate-300 flex-shrink-0">
+    <aside className="w-full sm:w-80 sm:border-l border-slate-200 dark:border-slate-800 bg-zinc-50 dark:bg-slate-950 flex flex-col h-full overflow-hidden text-slate-700 dark:text-slate-300 flex-shrink-0">
       
-      {/* 1. Header Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-1.5 gap-1">
+      {/* 1. Header Tabs + Mobile/Tablet Close Button */}
+      <div className="flex items-center border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-2 sm:p-1.5 gap-1">
         <button
           onClick={() => setActiveTab('context')}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+          className={`flex-1 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors ${
             activeTab === 'context'
               ? 'bg-indigo-50 dark:bg-slate-800 text-indigo-800 dark:text-white border border-indigo-200/80 dark:border-slate-700'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -116,7 +117,7 @@ export default function RightPanel({
         </button>
         <button
           onClick={() => setActiveTab('alerts')}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors relative ${
+          className={`flex-1 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors relative ${
             activeTab === 'alerts'
               ? 'bg-indigo-50 dark:bg-slate-800 text-indigo-800 dark:text-white border border-indigo-200/80 dark:border-slate-700'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -132,13 +133,22 @@ export default function RightPanel({
         {isChannel && (
           <button
             onClick={() => setActiveTab('files')}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`flex-1 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors ${
               activeTab === 'files'
                 ? 'bg-indigo-50 dark:bg-slate-800 text-indigo-800 dark:text-white border border-indigo-200/80 dark:border-slate-700'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             Files ({channelFiles.length})
+          </button>
+        )}
+        {onClose && (
+          <button
+            onClick={onClose}
+            title="Close details panel"
+            className="xl:hidden p-2 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex-shrink-0"
+          >
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -193,7 +203,7 @@ export default function RightPanel({
                           value={memberSearch}
                           onChange={(e) => setMemberSearch(e.target.value)}
                           placeholder="Find staff to invite..."
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md pl-7 pr-2.5 py-1 text-[11px] text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md pl-7 pr-2.5 py-2 sm:py-1 text-base sm:text-[11px] text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                         />
                       </div>
 
@@ -274,7 +284,7 @@ export default function RightPanel({
                                   e.stopPropagation();
                                   onRemoveChannelMember?.(target.id, m.id);
                                 }}
-                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all"
+                                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 p-1 sm:p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all"
                               >
                                 <X className="w-3 h-3" />
                               </button>

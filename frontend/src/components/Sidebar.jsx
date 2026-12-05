@@ -54,7 +54,7 @@ export default function Sidebar({
   canInstallPwa = false,
   onInstallPwa,
   onOpenSettings,
-  onCloseMobile
+  onOpenSearch
 }) {
   const { staff, permissions, demoAccounts, switchPersona, logout, updateStatus } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
@@ -111,35 +111,44 @@ export default function Sidebar({
   const currentStatus = STATUS_CONFIG[staff?.status] || STATUS_CONFIG['Online'];
 
   return (
-    <aside className="w-72 bg-zinc-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 flex flex-col h-full select-none text-slate-700 dark:text-slate-300 flex-shrink-0">
+    <aside className="w-full lg:w-72 bg-zinc-50 dark:bg-slate-950 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col h-full select-none text-slate-700 dark:text-slate-300 flex-shrink-0">
       
       {/* 1. Portal Brand & Presence Header */}
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+      <div className="p-3.5 lg:p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
         <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center space-x-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-700 to-indigo-700 flex items-center justify-center shadow-sm flex-shrink-0">
-              <Building2 className="w-4 h-4 text-white" />
+          <div className="flex items-center space-x-2.5 lg:space-x-2 min-w-0">
+            <div className="w-9 h-9 lg:w-8 lg:h-8 rounded-xl lg:rounded-lg bg-gradient-to-br from-blue-700 to-indigo-700 flex items-center justify-center shadow-sm flex-shrink-0">
+              <Building2 className="w-5 h-5 lg:w-4 lg:h-4 text-white" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center space-x-1.5">
-                <span className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">CampusConnect</span>
+                <span className="font-bold text-slate-900 dark:text-white text-base lg:text-sm tracking-tight">CampusConnect</span>
                 <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">
                   ACAD
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              <p className="text-xs lg:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
                 {staff?.department_name || 'Academic Intranet Portal'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-1 flex-shrink-0">
+          <div className="flex items-center space-x-1.5 lg:space-x-1 flex-shrink-0">
+            {onOpenSearch && (
+              <button
+                onClick={onOpenSearch}
+                title="Search all messages & circulars"
+                className="lg:hidden p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            )}
             {/* Gate Alert Quick Trigger */}
             {(isSecurityDesk || gateAlertCount > 0) && (
               <button
                 onClick={onOpenGateModal}
                 title={isSecurityDesk ? 'Campus Gate Visitor Check-In' : `${gateAlertCount} visitor(s) waiting for you`}
-                className="relative p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors"
+                className="relative p-2 lg:p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 transition-colors"
               >
                 <ShieldAlert className="w-4 h-4" />
                 {gateAlertCount > 0 && (
@@ -147,15 +156,6 @@ export default function Sidebar({
                     {gateAlertCount}
                   </span>
                 )}
-              </button>
-            )}
-            {onCloseMobile && (
-              <button
-                onClick={onCloseMobile}
-                title="Close sidebar"
-                className="lg:hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-              >
-                <X className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -283,31 +283,31 @@ export default function Sidebar({
       </div>
 
       {/* 2. Search & Directory Actions */}
-      <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="p-3 lg:p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-slate-400 absolute left-3 lg:left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Filter channels, staff, room..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-8 pr-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600 transition-colors"
+            className="w-full bg-white dark:bg-slate-900 text-base lg:text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-9 lg:pl-8 pr-3 py-2 lg:py-1.5 rounded-lg lg:rounded-md border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600 transition-colors"
           />
         </div>
-        <div className={`grid gap-1.5 ${permissions?.can_post_official_memo ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <div className={`grid gap-2 lg:gap-1.5 ${permissions?.can_post_official_memo ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <button
             onClick={onOpenDirectory}
-            className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+            className="flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-2.5 lg:px-2 rounded-lg lg:rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm lg:text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
           >
-            <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <Users className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Directory</span>
           </button>
           {permissions?.can_post_official_memo && (
             <button
               onClick={onOpenAddStaff}
-              className="flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold transition-colors shadow-sm"
+              className="flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-2.5 lg:px-2 rounded-lg lg:rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-sm lg:text-xs font-semibold transition-colors shadow-sm"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
               <span>Add Staff</span>
             </button>
           )}
@@ -315,13 +315,13 @@ export default function Sidebar({
       </div>
 
       {/* 3. Multi-Tier Channel Streams & Direct Messages */}
-      <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+      <div className="flex-1 overflow-y-auto px-2.5 lg:px-2 py-3 space-y-5 lg:space-y-4">
         
         {/* Tier 1: Campus Circulars & Senate Announcements */}
         <div>
-          <div className="flex items-center justify-between px-2 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center">
-              <Scroll className="w-3 h-3 mr-1" />
+          <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+            <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center">
+              <Scroll className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
               Circulars & Senate
             </span>
             <span className="text-[9px] bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-500/20 font-bold uppercase">
@@ -329,30 +329,30 @@ export default function Sidebar({
             </span>
           </div>
 
-          <div className="space-y-0.5">
-            {filterList(broadcasts).map(channel => {
+          <div className="space-y-1 lg:space-y-0.5">
+            {visibleBroadcasts.map(channel => {
               const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
               const isReadOnly = channel.can_post === false;
               return (
                 <button
                   key={channel.id}
                   onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                  className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
                     isActive
                       ? 'bg-indigo-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
                   }`}
                 >
-                  <div className="flex items-center space-x-2 truncate min-w-0">
-                    <Scroll className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-400'}`} />
+                  <div className="flex items-center space-x-2.5 lg:space-x-2 truncate min-w-0">
+                    <Scroll className={`w-4 h-4 lg:w-3.5 lg:h-3.5 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-400'}`} />
                     <span className="truncate">{channel.name}</span>
                   </div>
-                  <div className="flex items-center space-x-1 flex-shrink-0 ml-1">
+                  <div className="flex items-center space-x-1.5 lg:space-x-1 flex-shrink-0 ml-1">
                     {isReadOnly && (
-                      <Eye className={`w-3 h-3 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} title="Read-only for regular lecturers" />
+                      <Eye className={`w-3.5 h-3.5 lg:w-3 lg:h-3 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} title="Read-only for regular lecturers" />
                     )}
                     {channel.unread_count > 0 && !isActive && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                      <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white">
                         {channel.unread_count}
                       </span>
                     )}
@@ -365,43 +365,43 @@ export default function Sidebar({
 
         {/* Tier 2: Department Channels */}
         <div>
-          <div className="flex items-center justify-between px-2 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
-              <Building2 className="w-3 h-3 mr-1" />
+          <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+            <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
+              <Building2 className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
               Departments
             </span>
             <button
               onClick={onOpenCreateChannel}
               title="Create New Channel"
-              className="p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="p-1 lg:p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
             </button>
           </div>
 
-          <div className="space-y-0.5">
-            {filterList(deptChannels).map(channel => {
+          <div className="space-y-1 lg:space-y-0.5">
+            {visibleDeptChannels.map(channel => {
               const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
               return (
                 <button
                   key={channel.id}
                   onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                  className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
                     isActive
                       ? 'bg-indigo-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
                   }`}
                 >
-                  <div className="flex items-center space-x-2 truncate">
-                    <Hash className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} />
+                  <div className="flex items-center space-x-2.5 lg:space-x-2 truncate">
+                    <Hash className={`w-4 h-4 lg:w-3.5 lg:h-3.5 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} />
                     <span className="truncate">{channel.name}</span>
                   </div>
                   {channel.unread_count > 0 && !isActive ? (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                    <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white">
                       {channel.unread_count}
                     </span>
                   ) : (
-                    <span className={`text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                    <span className={`text-xs lg:text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
                       {channel.member_count}
                     </span>
                   )}
@@ -414,36 +414,36 @@ export default function Sidebar({
         {/* Tier 3: Committees (Private — shown only if user is enrolled in at least one) */}
         {visibleCommittees.length > 0 && (
           <div>
-            <div className="flex items-center justify-between px-2 mb-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
-                <Lock className="w-3 h-3 mr-1" />
+            <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+              <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
+                <Lock className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
                 My Committees
               </span>
             </div>
 
-            <div className="space-y-0.5">
+            <div className="space-y-1 lg:space-y-0.5">
               {visibleCommittees.map(channel => {
                 const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
                 return (
                   <button
                     key={channel.id}
                     onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
                       isActive
                         ? 'bg-indigo-700 text-white shadow-sm'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
                     }`}
                   >
-                    <div className="flex items-center space-x-2 truncate">
-                      <Lock className={`w-3 h-3 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-500/80'}`} />
+                    <div className="flex items-center space-x-2.5 lg:space-x-2 truncate">
+                      <Lock className={`w-4 h-4 lg:w-3 lg:h-3 flex-shrink-0 ${isActive ? 'text-amber-300' : 'text-amber-600 dark:text-amber-500/80'}`} />
                       <span className="truncate">{channel.name}</span>
                     </div>
                     {channel.unread_count > 0 && !isActive ? (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                      <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white">
                         {channel.unread_count}
                       </span>
                     ) : (
-                      <span className={`text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                      <span className={`text-xs lg:text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
                         {channel.member_count}
                       </span>
                     )}
@@ -456,29 +456,29 @@ export default function Sidebar({
 
         {/* Tier 4: Direct Staff Messaging (Only active conversations; click + to start a new chat) */}
         <div>
-          <div className="flex items-center justify-between px-2 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
-              <MessageSquare className="w-3 h-3 mr-1" />
+          <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+            <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
+              <MessageSquare className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
               Direct Messages
             </span>
             <button
               onClick={onOpenDirectory}
               title="Start a new Direct Message"
-              className="p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="p-1 lg:p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
             </button>
           </div>
 
-          <div className="space-y-0.5">
+          <div className="space-y-1 lg:space-y-0.5">
             {filteredStaff.length === 0 ? (
               <button
                 onClick={onOpenDirectory}
-                className="w-full text-left px-2.5 py-2 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                className="w-full text-left px-3 lg:px-2.5 py-3 lg:py-2 rounded-xl lg:rounded-md text-xs lg:text-[11px] text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
               >
                 {searchQuery.trim()
                   ? 'No matching colleagues found.'
-                  : 'No direct chats yet. Click + to message a colleague.'}
+                  : 'No direct chats yet. Tap + or Directory to message a colleague.'}
               </button>
             ) : (
               filteredStaff.map(colleague => {
@@ -490,32 +490,37 @@ export default function Sidebar({
                   <button
                     key={colleague.id}
                     onClick={() => onSelectTarget({ type: 'dm', id: colleague.id, data: colleague })}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                    className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-2.5 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
                       isActive
                         ? 'bg-indigo-700 text-white shadow-sm'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
                     }`}
                   >
-                    <div className="flex items-center space-x-2 truncate min-w-0">
+                    <div className="flex items-center space-x-3 lg:space-x-2 truncate min-w-0">
                       <div className="relative flex-shrink-0">
                         <img
                           src={colleague.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
                           alt=""
-                          className="w-5 h-5 rounded-full object-cover"
+                          className="w-9 h-9 lg:w-5 lg:h-5 rounded-full object-cover"
                         />
-                        <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${colStatus.color} ring-1 ring-white dark:ring-slate-900`} />
+                        <span className={`absolute bottom-0 right-0 lg:-bottom-0.5 lg:-right-0.5 w-2.5 h-2.5 lg:w-2 lg:h-2 rounded-full ${colStatus.color} ring-2 lg:ring-1 ring-white dark:ring-slate-900`} />
                       </div>
-                      <span className={`truncate ${unread > 0 && !isActive ? 'font-bold text-slate-900 dark:text-white' : ''}`}>
-                        {colleague.first_name} {colleague.last_name}
-                      </span>
+                      <div className="min-w-0 text-left">
+                        <div className={`truncate ${unread > 0 && !isActive ? 'font-bold text-slate-900 dark:text-white' : ''}`}>
+                          {colleague.first_name} {colleague.last_name}
+                        </div>
+                        <div className={`lg:hidden text-[11px] truncate ${isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                          {colleague.designation || colleague.status}
+                        </div>
+                      </div>
                     </div>
 
                     {unread > 0 && !isActive ? (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white ml-1 flex-shrink-0">
+                      <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white ml-1 flex-shrink-0">
                         {unread}
                       </span>
                     ) : (
-                      <span className={`text-[10px] font-mono ml-1 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                      <span className={`text-[11px] lg:text-[10px] font-mono ml-1 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
                         {colleague.department_code}
                       </span>
                     )}
@@ -530,22 +535,22 @@ export default function Sidebar({
 
       {/* 4. Notification Enable Prompt + PWA Install Prompt */}
       {(notificationPermission === 'default' || canInstallPwa) && (
-        <div className="px-2.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-indigo-50/70 dark:bg-indigo-950/30 space-y-1.5">
+        <div className="px-3 lg:px-2.5 py-2.5 lg:py-2 border-t border-slate-200 dark:border-slate-800 bg-indigo-50/70 dark:bg-indigo-950/30 space-y-2 lg:space-y-1.5">
           {notificationPermission === 'default' && (
             <button
               onClick={onEnableNotifications}
-              className="w-full flex items-center justify-center space-x-1.5 py-1.5 px-2.5 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold transition-colors shadow-sm"
+              className="w-full flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-3 lg:px-2.5 rounded-lg lg:rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-xs lg:text-[11px] font-bold transition-colors shadow-sm"
             >
-              <BellRing className="w-3.5 h-3.5" />
+              <BellRing className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
               <span>Enable Push &amp; Sound Alerts</span>
             </button>
           )}
           {canInstallPwa && (
             <button
               onClick={onInstallPwa}
-              className="w-full flex items-center justify-center space-x-1.5 py-1.5 px-2.5 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-indigo-800 dark:text-indigo-300 text-[11px] font-semibold transition-colors"
+              className="w-full flex items-center justify-center space-x-1.5 py-2.5 lg:py-1.5 px-3 lg:px-2.5 rounded-lg lg:rounded-md bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-indigo-800 dark:text-indigo-300 text-xs lg:text-[11px] font-semibold transition-colors"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
               <span>Install CampusConnect App</span>
             </button>
           )}
@@ -553,13 +558,13 @@ export default function Sidebar({
       )}
 
       {/* 5. Footer Bar */}
-      <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <div className="flex items-center space-x-1.5 text-[11px]">
+      <div className="px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:p-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center space-x-1.5 text-xs lg:text-[11px]">
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
           <span className="font-medium text-slate-700 dark:text-slate-300">Live Sync</span>
         </div>
 
-        <div className="flex items-center space-x-0.5">
+        <div className="flex items-center space-x-1 lg:space-x-0.5">
           <button
             onClick={onEnableNotifications}
             title={
@@ -569,7 +574,7 @@ export default function Sidebar({
                 ? 'Notifications blocked in browser settings'
                 : 'Enable Background Push & Desktop Alerts'
             }
-            className={`p-1.5 rounded-md transition-colors ${
+            className={`p-2 lg:p-1.5 rounded-lg lg:rounded-md transition-colors ${
               notificationPermission === 'granted'
                 ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800'
                 : notificationPermission === 'denied'
@@ -577,40 +582,40 @@ export default function Sidebar({
                 : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800'
             }`}
           >
-            {notificationPermission === 'granted' ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+            {notificationPermission === 'granted' ? <BellRing className="w-4 h-4 lg:w-3.5 lg:h-3.5" /> : <Bell className="w-4 h-4 lg:w-3.5 lg:h-3.5" />}
           </button>
 
           <button
             onClick={onToggleSound}
             title={soundEnabled ? 'Notification Sound On (Click to mute)' : 'Notification Sound Muted (Click to unmute)'}
-            className={`p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+            className={`p-2 lg:p-1.5 rounded-lg lg:rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
               soundEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
             }`}
           >
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" /> : <VolumeX className="w-4 h-4 lg:w-3.5 lg:h-3.5" />}
           </button>
 
           <button
             onClick={onOpenSettings}
             title="Account & Profile Settings"
-            className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors"
+            className="p-2 lg:p-1.5 rounded-lg lg:rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors"
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
           </button>
 
           <button
             onClick={onToggleTheme}
             title={darkMode ? 'Switch to Academic Light Theme' : 'Switch to Dark Theme'}
-            className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-amber-300 transition-colors"
+            className="p-2 lg:p-1.5 rounded-lg lg:rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-amber-300 transition-colors"
           >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {darkMode ? <Sun className="w-4 h-4 lg:w-3.5 lg:h-3.5" /> : <Moon className="w-4 h-4 lg:w-3.5 lg:h-3.5" />}
           </button>
           <button
             onClick={logout}
             title="Sign Out"
-            className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+            className="p-2 lg:p-1.5 rounded-lg lg:rounded-md hover:bg-rose-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
           </button>
         </div>
       </div>

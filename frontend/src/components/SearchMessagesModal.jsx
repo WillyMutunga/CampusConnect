@@ -43,8 +43,8 @@ export default function SearchMessagesModal({ isOpen, onClose, onJumpToResult })
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-4 sm:pt-16 p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] sm:max-h-[75vh]">
         {/* Search Input Header */}
         <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-2.5 bg-zinc-50 dark:bg-slate-950">
           <Search className="w-4 h-4 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
@@ -53,8 +53,8 @@ export default function SearchMessagesModal({ isOpen, onClose, onJumpToResult })
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search your messages, circulars, or memo reference numbers..."
-            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
+            placeholder="Search messages, circulars, or memo ref..."
+            className="flex-1 bg-transparent text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
           />
           <button
             onClick={onClose}

@@ -64,8 +64,8 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88vh]">
         {/* Header */}
         <div className="px-5 py-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -90,22 +90,22 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM }) {
         </div>
 
         {/* Filters */}
-        <div className="p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+        <div className="p-3 sm:p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-2 sm:gap-2.5 text-xs">
           <div className="relative sm:col-span-2">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, room 204, CS 402, PAY-1001..."
-              className="w-full bg-zinc-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
             />
           </div>
 
           <select
             value={departmentId}
             onChange={(e) => setDepartmentId(e.target.value)}
-            className="bg-zinc-50 dark:bg-slate-800 text-slate-800 dark:text-white px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
+            className="bg-zinc-50 dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-white px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
           >
             <option value="">All Departments</option>
             {departments.map((d) => (
@@ -119,7 +119,7 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM }) {
             <select
               value={staffType}
               onChange={(e) => setStaffType(e.target.value)}
-              className="bg-zinc-50 dark:bg-slate-800 text-slate-800 dark:text-white px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
+              className="bg-zinc-50 dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-white px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
             >
               <option value="">All Types</option>
               <option value="Teaching">Teaching</option>
@@ -130,7 +130,7 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM }) {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-zinc-50 dark:bg-slate-800 text-slate-800 dark:text-white px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
+              className="bg-zinc-50 dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-white px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
             >
               <option value="">Any Status</option>
               <option value="Online">Online</option>
