@@ -11,7 +11,8 @@ import {
   Reply,
   Mic,
   Square,
-  Smile
+  Smile,
+  AtSign
 } from 'lucide-react';
 
 const EMOJI_CATEGORIES = {
@@ -45,9 +46,11 @@ export default function MessageComposer({
   const mobileTextareaRef = useRef(null);
   const lastTypingEmitRef = useRef(0);
 
-  // Emoji picker state
+  // Emoji & Mention picker state
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [emojiCategory, setEmojiCategory] = useState('Smileys');
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const desktopTextareaRef = useRef(null);
 
   // Voice Note Recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -59,12 +62,12 @@ export default function MessageComposer({
 
   const canPostOfficial = permissions?.can_post_official_memo && isChannel;
 
-  // Detect @mention query at end of content (in channels)
+  // Detect @mention query at end of content (in channels & committees)
   const mentionMatch = isChannel ? content.match(/(?:^|\s)@([A-Za-z0-9_.-]{0,24})$/) : null;
   const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
   const mentionSuggestions = mentionQuery !== null
     ? [
-        ...('all'.startsWith(mentionQuery) ? [{ id: 'all', tag: 'all', label: '@all (Notify everyone in channel)' }] : []),
+        ...('all'.startsWith(mentionQuery) ? [{ id: 'all', tag: 'all', label: 'Everyone in channel', sub: 'Notify all committee/channel members', avatar: null }] : []),
         ...mentionableStaff
           .filter((s) => s.id !== staff?.id)
           .filter(
@@ -72,18 +75,45 @@ export default function MessageComposer({
               `${s.first_name} ${s.last_name}`.toLowerCase().includes(mentionQuery) ||
               (s.payroll_number || '').toLowerCase().includes(mentionQuery)
           )
-          .slice(0, 6)
+          .slice(0, 8)
           .map((s) => ({
             id: s.id,
             tag: s.first_name,
             label: `${s.first_name} ${s.last_name}`,
-            sub: s.designation || s.department_code || ''
+            sub: s.designation || s.department_code || '',
+            avatar: s.avatar_url || null
           }))
       ]
     : [];
 
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionQuery]);
+
   const handleInsertMention = (tag) => {
     setContent((prev) => prev.replace(/@([A-Za-z0-9_.-]{0,24})$/, `@${tag} `));
+    setTimeout(() => {
+      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        mobileTextareaRef.current?.focus();
+      } else {
+        desktopTextareaRef.current?.focus();
+      }
+    }, 10);
+  };
+
+  const handleTriggerMentionButton = () => {
+    setShowEmojiPicker(false);
+    setContent((prev) => {
+      if (/(?:^|\s)@$/.test(prev)) return prev;
+      return prev.length === 0 || /\s$/.test(prev) ? `${prev}@` : `${prev} @`;
+    });
+    setTimeout(() => {
+      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        mobileTextareaRef.current?.focus();
+      } else {
+        desktopTextareaRef.current?.focus();
+      }
+    }, 10);
   };
 
   const handleContentChange = (val) => {
@@ -272,6 +302,26 @@ export default function MessageComposer({
   };
 
   const handleKeyDown = (e) => {
+    // Keyboard navigation when @mention dropdown is open
+    if (mentionSuggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((i) => (i + 1) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex((i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const chosen = mentionSuggestions[mentionIndex] || mentionSuggestions[0];
+        if (chosen) handleInsertMention(chosen.tag);
+        return;
+      }
+    }
+
     // On desktop, Enter sends (Shift+Enter adds newline). On mobile keyboards, Enter adds newline and users tap Send.
     if (e.key === 'Enter' && !e.shiftKey && typeof window !== 'undefined' && window.innerWidth >= 640) {
       e.preventDefault();
@@ -435,17 +485,38 @@ export default function MessageComposer({
 
       {/* @Mention Autocomplete Popover */}
       {mentionSuggestions.length > 0 && (
-        <div className="mb-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-lg max-h-44 overflow-y-auto space-y-0.5">
-          <div className="px-2 py-0.5 text-[10px] font-bold uppercase text-slate-400">Mention Colleague</div>
-          {mentionSuggestions.map((m) => (
+        <div className="mb-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-xl max-h-52 overflow-y-auto space-y-0.5">
+          <div className="px-2 py-1 text-[10px] font-bold uppercase text-indigo-600 dark:text-indigo-400 flex items-center justify-between">
+            <span>Mention a Colleague</span>
+            <span className="hidden sm:inline text-slate-400 font-normal">↑↓ to select • Enter to insert</span>
+          </div>
+          {mentionSuggestions.map((m, idx) => (
             <button
               key={m.id}
               type="button"
               onClick={() => handleInsertMention(m.tag)}
-              className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between text-xs"
+              className={`w-full text-left px-2.5 py-2 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs transition-colors ${
+                idx === mentionIndex
+                  ? 'bg-indigo-50 dark:bg-indigo-600/30 text-indigo-900 dark:text-white'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
             >
-              <span className="font-semibold text-indigo-700 dark:text-indigo-300">@{m.tag}</span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate ml-2">{m.label}{m.sub ? ` • ${m.sub}` : ''}</span>
+              <div className="flex items-center space-x-2 min-w-0">
+                {m.avatar ? (
+                  <img src={m.avatar} alt="" className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
+                ) : (
+                  <div className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-500/30 text-indigo-700 dark:text-indigo-300 flex items-center justify-center flex-shrink-0">
+                    <AtSign className="w-3.5 h-3.5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 dark:text-white truncate">{m.label}</div>
+                  {m.sub && <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{m.sub}</div>}
+                </div>
+              </div>
+              <span className="font-mono text-[11px] font-bold text-indigo-600 dark:text-indigo-300 flex-shrink-0">
+                @{m.tag}
+              </span>
             </button>
           ))}
         </div>
@@ -492,6 +563,21 @@ export default function MessageComposer({
         >
           <Smile className="w-4 h-4" />
         </button>
+
+        {isChannel && (
+          <button
+            type="button"
+            onClick={handleTriggerMentionButton}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+              mentionSuggestions.length > 0
+                ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
+                : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+            }`}
+            title="Mention a colleague (@)"
+          >
+            <AtSign className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -568,6 +654,7 @@ export default function MessageComposer({
       {/* 3B. Desktop Full Multiline Composer (sm+) */}
       <form onSubmit={handleSubmit} className="hidden sm:flex flex-col space-y-2">
         <textarea
+          ref={desktopTextareaRef}
           rows={isOfficialMemo ? 3 : 2}
           value={content}
           onChange={(e) => handleContentChange(e.target.value)}
@@ -601,6 +688,21 @@ export default function MessageComposer({
             >
               <Smile className="w-4 h-4" />
             </button>
+
+            {isChannel && (
+              <button
+                type="button"
+                onClick={handleTriggerMentionButton}
+                className={`p-1.5 rounded-md border transition-colors ${
+                  mentionSuggestions.length > 0
+                    ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
+                    : 'bg-zinc-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-white border-slate-200 dark:border-slate-800'
+                }`}
+                title="Mention a colleague in this channel (@)"
+              >
+                <AtSign className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"

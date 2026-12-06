@@ -492,13 +492,32 @@ export default function App() {
               });
             } else if (data.channel_id) {
               const ch = channelsRef.current.find((c) => c.id === data.channel_id);
+              const lowerBody = (data.content || '').toLowerCase();
+              const myFirstTag = staff?.first_name ? `@${staff.first_name.toLowerCase()}` : '';
+              const myPayTag = staff?.payroll_number ? `@${staff.payroll_number.toLowerCase()}` : '';
+              const isMentioned =
+                lowerBody.includes('@all') ||
+                lowerBody.includes('@channel') ||
+                (myFirstTag && lowerBody.includes(myFirstTag)) ||
+                (myPayTag && lowerBody.includes(myPayTag));
+
+              if (isMentioned && !isForActiveChannel) {
+                setActiveToast({
+                  title: `${senderName} mentioned you in #${ch?.name || 'Channel'}`,
+                  message: (data.content || '').slice(0, 120) + ((data.content || '').length > 120 ? '...' : ''),
+                  type: 'memo'
+                });
+              }
+
               notifyIncomingAlert({
-                title: data.is_official_memo
+                title: isMentioned
+                  ? `${senderName} mentioned you in #${ch?.name || 'Channel'}`
+                  : data.is_official_memo
                   ? `Official Circular (${data.memo_reference_no || 'Senate'})`
                   : `#${ch?.name || 'Channel'} — ${senderName}`,
                 body: data.content || 'Sent an attachment',
                 tag: `msg-${data.id}`,
-                urgent: Boolean(data.is_official_memo && data.memo_priority === 'URGENT'),
+                urgent: Boolean(isMentioned || (data.is_official_memo && data.memo_priority === 'URGENT')),
                 onClick: () => {
                   if (ch) {
                     setActiveTarget({ type: 'channel', id: ch.id, data: ch });

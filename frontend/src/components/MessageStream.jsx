@@ -452,6 +452,18 @@ export default function MessageStream({
             const docFiles = (msg.attachments || []).filter((f) => !isImageAttachment(f.mime_type, f.file_name) && !isAudioAttachment(f.mime_type, f.file_name));
             const isMobileSelected = selectedMsgId === msg.id;
 
+            // Detect if this channel/committee message specifically mentions the logged-in user
+            const lowerBody = (msg.content || '').toLowerCase();
+            const myFirstTag = staff?.first_name ? `@${staff.first_name.toLowerCase()}` : '';
+            const myPayTag = staff?.payroll_number ? `@${staff.payroll_number.toLowerCase()}` : '';
+            const mentionsMe =
+              isChannel &&
+              !isMine &&
+              (lowerBody.includes('@all') ||
+                lowerBody.includes('@channel') ||
+                (myFirstTag && lowerBody.includes(myFirstTag)) ||
+                (myPayTag && lowerBody.includes(myPayTag)));
+
             const handleMessageTap = (e) => {
               if (e.target.closest('button, a, textarea, input, audio')) return;
               if (typeof window !== 'undefined' && window.innerWidth < 640) {
@@ -469,6 +481,8 @@ export default function MessageStream({
                     ? 'p-3.5 sm:p-4 bg-gradient-to-br from-amber-50/90 via-white to-indigo-50/40 dark:from-amber-950/25 dark:via-slate-900 dark:to-indigo-950/20 border-2 border-amber-400/80 dark:border-amber-500/50 shadow-sm'
                     : isMobileSelected
                     ? 'p-3 bg-indigo-50/60 dark:bg-slate-800/80 border border-indigo-300 dark:border-indigo-700 shadow-sm'
+                    : mentionsMe
+                    ? 'p-3 bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-300 dark:border-indigo-500/50 border-l-4 border-l-indigo-600 shadow-sm'
                     : 'p-3 bg-white dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800/80'
                 }`}
               >
@@ -531,6 +545,12 @@ export default function MessageStream({
                         {msg.is_pinned && (
                           <span className="inline-flex items-center text-[10px] font-semibold text-amber-700 dark:text-amber-400">
                             <Pin className="w-2.5 h-2.5 mr-0.5" /> Pinned
+                          </span>
+                        )}
+
+                        {mentionsMe && (
+                          <span className="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white">
+                            @ Mentioned you
                           </span>
                         )}
 
