@@ -532,9 +532,11 @@ export default function MessageStream({
                           {msg.sender_first_name} {msg.sender_last_name}
                         </span>
 
-                        <span className="hidden sm:inline text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-blue-400 border border-indigo-100 dark:border-slate-700">
-                          {msg.sender_designation}
-                        </span>
+                        {msg.sender_designation && (
+                          <span className="inline-block max-w-[140px] sm:max-w-none truncate text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-blue-400 border border-indigo-100 dark:border-slate-700">
+                            {msg.sender_designation}
+                          </span>
+                        )}
 
                         {msg.sender_department_code && (
                           <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
@@ -625,7 +627,7 @@ export default function MessageStream({
                           {audioFiles.map((aud) => (
                             <div
                               key={aud.id}
-                              className="flex items-center space-x-2 p-2 rounded-xl bg-indigo-50/70 dark:bg-slate-800/80 border border-indigo-200/80 dark:border-slate-700 max-w-sm"
+                              className="flex items-center space-x-2 p-2 rounded-xl bg-indigo-50/70 dark:bg-slate-800/80 border border-indigo-200/80 dark:border-slate-700 w-full max-w-full sm:max-w-sm"
                             >
                               <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center flex-shrink-0">
                                 <Mic className="w-3.5 h-3.5" />
@@ -634,7 +636,7 @@ export default function MessageStream({
                                 controls
                                 preload="metadata"
                                 src={getSecureFileUrl(aud, false)}
-                                className="h-8 flex-1 min-w-0"
+                                className="h-8 flex-1 min-w-0 max-w-full"
                               />
                             </div>
                           ))}
@@ -649,12 +651,12 @@ export default function MessageStream({
                               key={img.id}
                               type="button"
                               onClick={() => setLightboxImage(img)}
-                              className="group/img relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-w-xs hover:ring-2 hover:ring-indigo-500 transition-all"
+                              className="group/img relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-w-full sm:max-w-xs hover:ring-2 hover:ring-indigo-500 transition-all"
                             >
                               <img
                                 src={getSecureFileUrl(img, false)}
                                 alt={img.file_name}
-                                className="max-h-52 object-cover bg-slate-100 dark:bg-slate-800"
+                                className="max-h-52 max-w-full object-cover bg-slate-100 dark:bg-slate-800"
                               />
                               <div className="absolute bottom-0 inset-x-0 bg-slate-950/60 text-white text-[10px] px-2 py-1 truncate opacity-0 group-hover/img:opacity-100 transition-opacity">
                                 {img.file_name}
@@ -674,7 +676,7 @@ export default function MessageStream({
                               target="_blank"
                               rel="noreferrer"
                               download={file.file_name}
-                              className="flex items-center space-x-2.5 p-2 rounded-lg bg-zinc-50 hover:bg-indigo-50/60 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-xs transition-all group/file max-w-xs"
+                              className="flex items-center space-x-2.5 p-2 rounded-lg bg-zinc-50 hover:bg-indigo-50/60 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-xs transition-all group/file w-full max-w-full sm:w-auto sm:max-w-xs"
                             >
                               <div className="w-8 h-8 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center flex-shrink-0">
                                 {getFileIcon(file.mime_type, file.file_name)}
@@ -749,7 +751,7 @@ export default function MessageStream({
                           </button>
 
                           {activeEmojiPickerMsgId === msg.id && (
-                            <div className="absolute left-0 bottom-full mb-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-1 flex items-center space-x-1 z-30">
+                            <div className="absolute left-0 bottom-full mb-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-1 flex flex-wrap sm:flex-nowrap items-center gap-0.5 sm:space-x-1 w-[240px] sm:w-auto z-30">
                               {COMMON_EMOJIS.map((emoji) => (
                                 <button
                                   key={emoji}
@@ -827,9 +829,9 @@ export default function MessageStream({
                   </div>
                 </div>
 
-                {/* Mobile Tap-to-Reveal Action Strip (Clean horizontal bar below message) */}
+                {/* Mobile Tap-to-Reveal Action Strip (Clean wrapping horizontal bar below message) */}
                 {isMobileSelected && !isEditing && (
-                  <div className="sm:hidden mt-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-around gap-1">
+                  <div className="sm:hidden mt-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-around gap-1.5">
                     <button
                       type="button"
                       onClick={() => {

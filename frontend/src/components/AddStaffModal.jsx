@@ -352,8 +352,8 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90vh]">
         
         {/* Header */}
         <div className="p-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
@@ -497,7 +497,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
           ) : tab === 'staff' ? (
             /* Add Staff Form */
             <form onSubmit={handleCreateStaff} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">First Name *</label>
                   <input
@@ -506,7 +506,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="e.g. William"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -517,12 +517,12 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="e.g. Mutunga"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Email Address *</label>
                   <input
@@ -531,7 +531,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@college.ac.ke"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -544,7 +544,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={payrollNumber}
                     onChange={(e) => setPayrollNumber(e.target.value)}
                     placeholder={role === 'STUDENT' ? 'e.g. ADM-2026-001' : 'e.g. PAY-2001'}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
@@ -569,7 +569,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Set login password for this staff member"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 pr-9 text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 pr-9 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-600"
                   />
                   <button
                     type="button"
@@ -581,7 +581,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-semibold text-slate-700 dark:text-slate-300">Department / Class</label>
@@ -598,7 +598,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   <select
                     value={departmentId}
                     onChange={(e) => setDepartmentId(e.target.value)}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -617,7 +617,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                       if (nextRole === 'STUDENT') setStaffType('Student');
                       else if (staffType === 'Student') setStaffType('Teaching');
                     }}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
                     <option value="STUDENT">Student</option>
                     <option value="LECTURER">Lecturer / Tutor</option>
@@ -633,7 +633,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   <select
                     value={staffType}
                     onChange={(e) => setStaffType(e.target.value)}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
                     <option value="Student">Student</option>
                     <option value="Teaching">Teaching / Tutor</option>
@@ -643,7 +643,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Designation / Title</label>
                   <input
@@ -651,7 +651,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={designation}
                     onChange={(e) => setDesignation(e.target.value)}
                     placeholder="e.g. Lecturer, Software Engineering"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -661,12 +661,12 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={officeRoom}
                     onChange={(e) => setOfficeRoom(e.target.value)}
                     placeholder="e.g. Block B, Room 105"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Phone / Extension</label>
                   <input
@@ -674,7 +674,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+254 7XX XXX XXX"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -684,7 +684,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={teachingUnits}
                     onChange={(e) => setTeachingUnits(e.target.value)}
                     placeholder="e.g. CS 305: Operating Systems"
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
@@ -1010,7 +1010,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
             <form onSubmit={handleCreateDepartment} className="space-y-3">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Department Audience *</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setDeptType('STAFF')}
@@ -1038,8 +1038,8 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {deptType === 'STUDENT_COHORT' ? 'Student Class / Department Name *' : 'Department Name *'}
                   </label>
@@ -1049,7 +1049,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={deptName}
                     onChange={(e) => setDeptName(e.target.value)}
                     placeholder={deptType === 'STUDENT_COHORT' ? 'e.g. BSc Computer Science — Year 2' : 'e.g. School of Business & Economics'}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -1061,7 +1061,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     value={deptCode}
                     onChange={(e) => setDeptCode(e.target.value)}
                     placeholder={deptType === 'STUDENT_COHORT' ? 'e.g. CS-Y2' : 'e.g. SBE'}
-                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
@@ -1073,7 +1073,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   value={deptDesc}
                   onChange={(e) => setDeptDesc(e.target.value)}
                   placeholder={deptType === 'STUDENT_COHORT' ? 'Class units, cohort year, and tutor coordination...' : 'Department scope and faculty programs...'}
-                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600 resize-none"
+                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600 resize-none"
                 />
               </div>
 

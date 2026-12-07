@@ -74,8 +74,8 @@ export default function CreateChannelModal({ isOpen, onClose, onSuccess, staffLi
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90vh]">
         
         {/* Header */}
         <div className="p-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
@@ -110,7 +110,7 @@ export default function CreateChannelModal({ isOpen, onClose, onSuccess, staffLi
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Research Grants & Ethics"
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
             />
           </div>
 
@@ -118,7 +118,7 @@ export default function CreateChannelModal({ isOpen, onClose, onSuccess, staffLi
             <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
               Channel Visibility
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setType('DEPT_PUBLIC')}
@@ -162,7 +162,7 @@ export default function CreateChannelModal({ isOpen, onClose, onSuccess, staffLi
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="State the purpose and scope of this academic collaboration stream..."
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 resize-none"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 resize-none"
             />
           </div>
 
@@ -189,7 +189,7 @@ export default function CreateChannelModal({ isOpen, onClose, onSuccess, staffLi
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
                 placeholder="Search faculty by name or dept..."
-                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
+                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
               />
             </div>
 

@@ -58,11 +58,11 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh]">
         
         {/* Header */}
-        <div className="p-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-3.5 sm:p-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/30 flex items-center justify-center">
               <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-400" />
@@ -81,7 +81,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-4 space-y-3.5 text-xs">
+        <form onSubmit={handleSubmit} className="p-3.5 sm:p-4 space-y-3 text-xs overflow-y-auto">
           {error && (
             <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -99,11 +99,11 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
               value={visitorName}
               onChange={(e) => setVisitorName(e.target.value)}
               placeholder="e.g. Dr. Arthur Sterling"
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
                 National ID / Passport *
@@ -114,7 +114,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
                 value={visitorIdNo}
                 onChange={(e) => setVisitorIdNo(e.target.value)}
                 placeholder="ID-31998421"
-                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono"
+                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono"
               />
             </div>
             <div>
@@ -126,7 +126,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
                 value={vehicleReg}
                 onChange={(e) => setVehicleReg(e.target.value)}
                 placeholder="e.g. KDA 920X"
-                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono uppercase"
+                className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono uppercase"
               />
             </div>
           </div>
@@ -138,7 +138,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
             <select
               value={hostStaffId}
               onChange={(e) => setHostStaffId(e.target.value)}
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
             >
               {staffList.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -158,7 +158,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
               placeholder="e.g. External Examination & Senate Consultation"
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 resize-none"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 resize-none"
             />
           </div>
 
@@ -171,7 +171,7 @@ export default function VisitorCheckInModal({ isOpen, onClose, staffList = [], o
               value={badgeNumber}
               onChange={(e) => setBadgeNumber(e.target.value)}
               placeholder="e.g. V-108 (auto-generated if empty)"
-              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono"
+              className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono"
             />
           </div>
 

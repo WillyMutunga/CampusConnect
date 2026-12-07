@@ -22,8 +22,8 @@ export default function PinnedMemosModal({ isOpen, onClose, channelId, channelNa
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[85vh]">
         
         {/* Header */}
         <div className="p-4 bg-amber-50/70 dark:bg-slate-950 border-b border-amber-200 dark:border-amber-500/30 flex items-center justify-between">
@@ -75,10 +75,10 @@ export default function PinnedMemosModal({ isOpen, onClose, channelId, channelNa
                   {memo.content}
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                  <div className="flex items-center space-x-2">
-                    <img src={memo.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover" />
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{memo.first_name} {memo.last_name} ({memo.designation})</span>
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center space-x-2 min-w-0">
+                    <img src={memo.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
+                    <span className="font-medium text-slate-700 dark:text-slate-300 truncate">{memo.first_name} {memo.last_name} ({memo.designation})</span>
                   </div>
                   <span className="font-mono text-[10px] text-indigo-700 dark:text-blue-400 font-bold">
                     {memo.department_code}

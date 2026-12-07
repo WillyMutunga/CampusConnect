@@ -12,7 +12,8 @@ import {
   Mic,
   Square,
   Smile,
-  AtSign
+  AtSign,
+  Plus
 } from 'lucide-react';
 
 const EMOJI_CATEGORIES = {
@@ -46,8 +47,9 @@ export default function MessageComposer({
   const mobileTextareaRef = useRef(null);
   const lastTypingEmitRef = useRef(0);
 
-  // Emoji & Mention picker state
+  // Emoji, Mention & Mobile Tools state
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showMobileTools, setShowMobileTools] = useState(false);
   const [emojiCategory, setEmojiCategory] = useState('Smileys');
   const [mentionIndex, setMentionIndex] = useState(0);
   const desktopTextareaRef = useRef(null);
@@ -549,59 +551,71 @@ export default function MessageComposer({
         </div>
       )}
 
+      {/* Mobile Expanded Quick-Tools Bar (Attach, @Mention, Official Circular — full labels, zero crowding!) */}
+      {showMobileTools && (
+        <div className="sm:hidden mb-2 p-2 rounded-xl bg-zinc-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center flex-wrap gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => { setShowMobileTools(false); fileInputRef.current?.click(); }}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold"
+          >
+            <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>Attach File</span>
+          </button>
+          {isChannel && (
+            <button
+              type="button"
+              onClick={() => { setShowMobileTools(false); handleTriggerMentionButton(); }}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold"
+            >
+              <AtSign className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Mention Colleague</span>
+            </button>
+          )}
+          {canPostOfficial && (
+            <button
+              type="button"
+              onClick={() => { setShowMobileTools(false); handleToggleOfficial(); }}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border font-semibold ${
+                isOfficialMemo
+                  ? 'bg-amber-500 text-white border-amber-600'
+                  : 'bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+              }`}
+            >
+              <Scroll className="w-3.5 h-3.5" />
+              <span>{isOfficialMemo ? 'Exit Circular' : 'Official Circular'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 3A. Mobile Compact Single-Row WhatsApp-style Composer (< sm) */}
-      <form onSubmit={handleSubmit} className="flex sm:hidden items-end gap-1">
+      <form onSubmit={handleSubmit} className="flex sm:hidden items-end gap-1.5">
         <button
           type="button"
-          onClick={() => setShowEmojiPicker((v) => !v)}
-          className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+          onClick={() => { setShowEmojiPicker(false); setShowMobileTools((v) => !v); }}
+          className={`w-10 h-10 rounded-full border flex items-center justify-center flex-shrink-0 transition-all ${
+            showMobileTools
+              ? 'bg-indigo-600 text-white border-indigo-600 rotate-45'
+              : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+          }`}
+          title="Attach file, @mention, or official circular"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setShowMobileTools(false); setShowEmojiPicker((v) => !v); }}
+          className={`w-10 h-10 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
             showEmojiPicker
               ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
-              : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+              : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
           }`}
           title="Insert emoji"
         >
-          <Smile className="w-4 h-4" />
+          <Smile className="w-5 h-5" />
         </button>
-
-        {isChannel && (
-          <button
-            type="button"
-            onClick={handleTriggerMentionButton}
-            className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
-              mentionSuggestions.length > 0
-                ? 'bg-indigo-100 dark:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/40'
-                : 'bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
-            }`}
-            title="Mention a colleague (@)"
-          >
-            <AtSign className="w-4 h-4" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="w-9 h-9 rounded-full bg-slate-100 active:bg-slate-200 dark:bg-slate-900 dark:active:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 flex items-center justify-center flex-shrink-0"
-          title="Attach file or photo"
-        >
-          <Paperclip className="w-4 h-4" />
-        </button>
-
-        {canPostOfficial && (
-          <button
-            type="button"
-            onClick={handleToggleOfficial}
-            className={`w-9 h-9 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
-              isOfficialMemo
-                ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
-                : 'bg-amber-50 dark:bg-slate-900 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40'
-            }`}
-            title="Toggle Official Circular"
-          >
-            <Scroll className="w-4 h-4" />
-          </button>
-        )}
 
         <textarea
           ref={mobileTextareaRef}
