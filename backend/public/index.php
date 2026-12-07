@@ -96,6 +96,8 @@ $router->post('/api/staff', [DirectoryController::class, 'storeStaff'], true);
 $router->post('/api/staff/bulk-import', [DirectoryController::class, 'bulkImport'], true);
 $router->post('/api/staff/heartbeat', [DirectoryController::class, 'heartbeat'], true);
 $router->post('/api/staff/me/avatar', [DirectoryController::class, 'uploadAvatar'], true);
+$router->get('/api/avatars/{filename}', [DirectoryController::class, 'serveAvatar'], false);
+$router->get('/uploads/avatars/{filename}', [DirectoryController::class, 'serveAvatar'], false);
 $router->put('/api/staff/me', [DirectoryController::class, 'updateMyProfile'], true);
 $router->put('/api/staff/{id}', [DirectoryController::class, 'updateStaff'], true);
 $router->post('/api/staff/{id}/reset-password', [DirectoryController::class, 'resetPassword'], true);

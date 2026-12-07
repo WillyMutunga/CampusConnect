@@ -42,40 +42,98 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const handlePhotoUpload = (e) => {
+  const compressImageToBase64 = (file, maxDim = 512, quality = 0.85) =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          URL.revokeObjectURL(objectUrl);
+          resolve({
+            base64Data: dataUrl.split(',')[1],
+            mimeType: 'image/jpeg',
+            fileName: 'avatar.jpg'
+          });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Could not read the selected image file.'));
+      };
+      img.src = objectUrl;
+    });
+
+  const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError('Profile photo must be 3 MB or smaller.');
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Selected image is too large (max 15 MB).');
       return;
     }
     setError('');
     setSuccessMsg('');
     setUploadingPhoto(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
+    try {
+      let payload;
       try {
-        const base64Data = String(reader.result || '').split(',')[1];
-        const res = await apiClient.post('/staff/me/avatar', {
-          file_name: file.name,
-          mime_type: file.type || 'image/jpeg',
-          base64_data: base64Data
-        });
-        if (res.data?.success && res.data.avatar_url) {
-          setAvatarUrl(res.data.avatar_url);
-          const merged = { ...staff, avatar_url: res.data.avatar_url };
-          setStaff(merged);
-          localStorage.setItem('campus_staff', JSON.stringify(merged));
-          setSuccessMsg('Profile photo uploaded successfully!');
+        payload = await compressImageToBase64(file, 512, 0.85);
+      } catch {
+        // Fallback to raw base64 if canvas decode fails
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error('Profile photo must be 5 MB or smaller.');
         }
-      } catch (err) {
-        setError(err.response?.data?.error || 'Failed to upload profile photo.');
-      } finally {
-        setUploadingPhoto(false);
+        const rawDataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read image file.'));
+          reader.readAsDataURL(file);
+        });
+        payload = {
+          base64Data: rawDataUrl.split(',')[1] || '',
+          mimeType: file.type || 'image/jpeg',
+          fileName: file.name || 'avatar.jpg'
+        };
       }
-    };
-    reader.readAsDataURL(file);
+
+      const res = await apiClient.post('/staff/me/avatar', {
+        file_name: payload.fileName,
+        mime_type: payload.mimeType,
+        base64_data: payload.base64Data
+      });
+      if (res.data?.success && res.data.avatar_url) {
+        setAvatarUrl(res.data.avatar_url);
+        const merged = { ...staff, avatar_url: res.data.avatar_url };
+        setStaff(merged);
+        localStorage.setItem('campus_staff', JSON.stringify(merged));
+        setSuccessMsg('Profile photo uploaded successfully!');
+      } else {
+        setError(res.data?.error || 'Failed to upload profile photo.');
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Failed to upload profile photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   const handleSaveProfile = async (e) => {
@@ -146,7 +204,7 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
         <div className="p-4 bg-zinc-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
             <img
-              src={staff?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+              src={avatarUrl || staff?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
               alt=""
               className="w-8 h-8 rounded-full object-cover ring-2 ring-indigo-200 dark:ring-slate-700"
             />
@@ -219,12 +277,12 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
                 />
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-slate-800 dark:text-slate-100">Profile Photo</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">JPG, PNG or WEBP (max 3 MB)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">JPG, PNG or WEBP (auto-resized for fast upload)</div>
                 </div>
                 <input
                   type="file"
                   ref={photoInputRef}
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/*"
                   onChange={handlePhotoUpload}
                   className="hidden"
                 />
@@ -286,10 +344,10 @@ export default function ProfileSettingsModal({ isOpen, onClose }) {
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Profile Photo URL (Optional)</label>
                 <input
-                  type="url"
+                  type="text"
                   value={avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="https://... or uploaded automatically"
                   className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                 />
               </div>

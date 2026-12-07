@@ -768,21 +768,37 @@ class DirectoryController
 
     /**
      * POST /api/staff/me/avatar
-     * Upload a real profile headshot (base64 image, max 3 MB)
+     * Upload a real profile headshot (base64 image, max 5 MB)
      */
     public function uploadAvatar(array $params, array $input, array $currentStaff): array
     {
         $staffId = (string)($currentStaff['id'] ?? $currentStaff['staff_id'] ?? '');
-        $base64 = (string)($input['base64_data'] ?? '');
+        $base64 = trim((string)($input['base64_data'] ?? ''));
         $fileName = basename((string)($input['file_name'] ?? 'avatar.jpg'));
+        $mimeType = strtolower(trim((string)($input['mime_type'] ?? '')));
 
         if ($base64 === '') {
             http_response_code(422);
             return ['success' => false, 'error' => 'Image data is required.'];
         }
 
+        // Strip data URI prefix if sent directly
+        if (str_contains($base64, ',')) {
+            $parts = explode(',', $base64, 2);
+            $base64 = $parts[1];
+        }
+
         $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if (!in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+            $mimeToExt = [
+                'image/jpeg' => 'jpg',
+                'image/jpg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+            ];
+            $ext = $mimeToExt[$mimeType] ?? '';
+        }
+        if ($ext === '') {
             http_response_code(422);
             return ['success' => false, 'error' => 'Only PNG, JPG, JPEG, or WEBP photos are allowed.'];
         }
@@ -792,20 +808,27 @@ class DirectoryController
             http_response_code(422);
             return ['success' => false, 'error' => 'Invalid image data.'];
         }
-        if (strlen($raw) > 3 * 1024 * 1024) {
+        if (strlen($raw) > 5 * 1024 * 1024) {
             http_response_code(422);
-            return ['success' => false, 'error' => 'Profile photo must be 3 MB or smaller.'];
+            return ['success' => false, 'error' => 'Profile photo must be 5 MB or smaller.'];
         }
 
         $appConfig = require __DIR__ . '/../../config/app.php';
         $avatarDir = rtrim($appConfig['upload_dir'], '/\\') . '/avatars';
-        if (!is_dir($avatarDir)) {
-            mkdir($avatarDir, 0755, true);
+        if (!is_dir($avatarDir) && !@mkdir($avatarDir, 0755, true) && !is_dir($avatarDir)) {
+            http_response_code(500);
+            return ['success' => false, 'error' => 'Could not prepare avatar storage directory on server.'];
         }
 
         $uniqueName = 'avatar_' . substr(preg_replace('/[^a-zA-Z0-9]/', '', $staffId), 0, 12) . '_' . time() . '.' . $ext;
-        file_put_contents($avatarDir . '/' . $uniqueName, $raw);
-        $avatarUrl = '/uploads/avatars/' . $uniqueName;
+        $targetPath = $avatarDir . '/' . $uniqueName;
+        if (@file_put_contents($targetPath, $raw) === false) {
+            http_response_code(500);
+            return ['success' => false, 'error' => 'Failed to save profile photo to server storage.'];
+        }
+
+        // Serve via /api/avatars/{filename} so it works reliably behind cPanel/LiteSpeed SPA routing
+        $avatarUrl = '/api/avatars/' . $uniqueName;
 
         Database::execute("UPDATE staff_profiles SET avatar_url = :url WHERE id = :id", [
             'url' => $avatarUrl,
@@ -817,6 +840,57 @@ class DirectoryController
             'avatar_url' => $avatarUrl,
             'message' => 'Profile photo updated.'
         ];
+    }
+
+    /**
+     * GET /api/avatars/{filename}
+     * Serves uploaded profile photos cleanly with caching headers
+     */
+    public function serveAvatar(array $params): void
+    {
+        $filename = basename((string)($params['filename'] ?? ''));
+        if ($filename === '' || !preg_match('/^[a-zA-Z0-9_.-]+\.(png|jpe?g|webp)$/i', $filename)) {
+            http_response_code(404);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'Avatar not found']);
+            exit;
+        }
+
+        $appConfig = require __DIR__ . '/../../config/app.php';
+        $candidates = [
+            rtrim($appConfig['upload_dir'], '/\\') . '/avatars/' . $filename,
+            __DIR__ . '/../../../uploads/avatars/' . $filename,
+            __DIR__ . '/../../public/uploads/avatars/' . $filename,
+        ];
+
+        $filePath = null;
+        foreach ($candidates as $cand) {
+            if (is_file($cand) && is_readable($cand)) {
+                $filePath = $cand;
+                break;
+            }
+        }
+
+        if ($filePath === null) {
+            http_response_code(404);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'Avatar file not found']);
+            exit;
+        }
+
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+        ];
+
+        header('Content-Type: ' . ($mimeMap[$ext] ?? 'application/octet-stream'));
+        header('Content-Length: ' . filesize($filePath));
+        header('Cache-Control: public, max-age=31536000, immutable');
+        readfile($filePath);
+        exit;
     }
 
     /**
