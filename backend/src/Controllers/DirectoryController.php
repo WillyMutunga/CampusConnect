@@ -6,22 +6,29 @@ namespace CampusConnect\Controllers;
 use CampusConnect\Database;
 use CampusConnect\Auth\AuthMiddleware;
 use CampusConnect\Services\EventBroadcaster;
+use CampusConnect\Services\MailService;
 use Exception;
 use Throwable;
 
 class DirectoryController
 {
-    private static bool $presenceChecked = false;
+    private static bool $schemaChecked = false;
 
-    private static function ensurePresenceSchema(): void
+    public static function ensurePresenceSchema(): void
     {
-        if (self::$presenceChecked) return;
+        if (self::$schemaChecked) return;
         try {
-            Database::getConnection()->exec("ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+            $pdo = Database::getConnection();
+            $pdo->exec("ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+            $pdo->exec("ALTER TABLE departments ADD COLUMN IF NOT EXISTS department_type VARCHAR(30) NOT NULL DEFAULT 'STAFF'");
+            $pdo->exec("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check");
+            $pdo->exec("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK', 'STUDENT'))");
+            $pdo->exec("ALTER TABLE staff_profiles DROP CONSTRAINT IF EXISTS staff_profiles_staff_type_check");
+            $pdo->exec("ALTER TABLE staff_profiles ADD CONSTRAINT staff_profiles_staff_type_check CHECK (staff_type IN ('Teaching', 'Non-Teaching', 'Adjunct', 'Student'))");
         } catch (Throwable $e) {
-            // ignore
+            // ignore if already upgraded
         }
-        self::$presenceChecked = true;
+        self::$schemaChecked = true;
     }
 
     /**
@@ -77,6 +84,35 @@ class DirectoryController
         if (!empty($status)) {
             $where[] = "sp.status = :status";
             $queryParams['status'] = $status;
+        }
+
+        // Strict student visibility: students only see classmates in their department, tutors in their channels, or active DM peers
+        if (($currentStaff['user_role'] ?? '') === 'STUDENT') {
+            $myDept = $currentStaff['department_id'] ?? null;
+            $where[] = "(
+                sp.id = :stu_self
+                OR (:stu_dept::uuid IS NOT NULL AND sp.department_id = :stu_dept2::uuid)
+                OR EXISTS (
+                    SELECT 1 FROM channel_members cm1
+                    JOIN channel_members cm2 ON cm2.channel_id = cm1.channel_id
+                    JOIN channels c ON c.id = cm1.channel_id
+                    WHERE cm1.staff_id = :stu_cm_me
+                      AND cm2.staff_id = sp.id
+                      AND c.type <> 'CAMPUS_BROADCAST'
+                      AND c.is_archived = FALSE
+                )
+                OR EXISTS (
+                    SELECT 1 FROM messages m
+                    WHERE m.channel_id IS NULL
+                      AND ((m.sender_id = :stu_dm1 AND m.recipient_id = sp.id) OR (m.sender_id = sp.id AND m.recipient_id = :stu_dm2))
+                )
+            )";
+            $queryParams['stu_self'] = $currentStaffId;
+            $queryParams['stu_dept'] = $myDept;
+            $queryParams['stu_dept2'] = $myDept;
+            $queryParams['stu_cm_me'] = $currentStaffId;
+            $queryParams['stu_dm1'] = $currentStaffId;
+            $queryParams['stu_dm2'] = $currentStaffId;
         }
 
         $whereSql = implode(' AND ', $where);
@@ -153,16 +189,18 @@ class DirectoryController
      */
     public function departments(array $params, array $input, array $currentStaff): array
     {
+        self::ensurePresenceSchema();
         $depts = Database::fetchAll("
             SELECT 
                 d.*,
                 sp.first_name as hod_first_name,
                 sp.last_name as hod_last_name,
                 sp.designation as hod_designation,
-                (SELECT count(*) FROM staff_profiles WHERE department_id = d.id AND is_active = TRUE) as staff_count
+                (SELECT count(*) FROM staff_profiles WHERE department_id = d.id AND is_active = TRUE) as staff_count,
+                (SELECT count(*) FROM staff_profiles sp2 JOIN users u2 ON u2.id = sp2.user_id WHERE sp2.department_id = d.id AND sp2.is_active = TRUE AND u2.role = 'STUDENT') as student_count
             FROM departments d
             LEFT JOIN staff_profiles sp ON sp.id = d.hod_id
-            ORDER BY d.name ASC
+            ORDER BY d.department_type ASC, d.name ASC
         ");
 
         return [
@@ -212,11 +250,12 @@ class DirectoryController
      */
     public function storeStaff(array $params, array $input, array $currentStaff): array
     {
+        self::ensurePresenceSchema();
         if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
             http_response_code(403);
             return [
                 'success' => false,
-                'error' => 'Permission Denied: Only Deans, HODs, Registrars, or SuperAdmins can onboard new staff accounts.'
+                'error' => 'Permission Denied: Only Deans, HODs, Registrars, or SuperAdmins can onboard new accounts.'
             ];
         }
 
@@ -227,24 +266,25 @@ class DirectoryController
         $password = (string)($input['password'] ?? '');
         $role = strtoupper(trim((string)($input['role'] ?? 'LECTURER')));
         $departmentId = !empty($input['department_id']) ? trim((string)$input['department_id']) : ($currentStaff['department_id'] ?? null);
-        $designation = trim((string)($input['designation'] ?? 'Lecturer'));
-        $staffType = trim((string)($input['staff_type'] ?? 'Teaching'));
+        $designation = trim((string)($input['designation'] ?? ($role === 'STUDENT' ? 'Student' : 'Lecturer')));
+        $staffType = trim((string)($input['staff_type'] ?? ($role === 'STUDENT' ? 'Student' : 'Teaching')));
         $phone = trim((string)($input['phone'] ?? ''));
         $officeRoom = trim((string)($input['office_room'] ?? ''));
         $consultationHours = trim((string)($input['consultation_hours'] ?? ''));
         $teachingUnits = trim((string)($input['teaching_units'] ?? ''));
+        $sendWelcomeEmail = !isset($input['send_email']) || (bool)$input['send_email'];
 
-        $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK'];
-        $validTypes = ['Teaching', 'Non-Teaching', 'Adjunct'];
+        $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK', 'STUDENT'];
+        $validTypes = ['Teaching', 'Non-Teaching', 'Adjunct', 'Student'];
 
         if ($firstName === '' || $lastName === '' || $email === '' || $payrollNumber === '' || $password === '') {
             http_response_code(422);
-            return ['success' => false, 'error' => 'First name, last name, email, payroll number, and password are required.'];
+            return ['success' => false, 'error' => 'First name, last name, email, payroll/admission number, and password are required.'];
         }
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             http_response_code(422);
-            return ['success' => false, 'error' => 'Please enter a valid institutional email address.'];
+            return ['success' => false, 'error' => 'Please enter a valid email address.'];
         }
 
         if (strlen($password) < 6) {
@@ -255,7 +295,10 @@ class DirectoryController
         if (!in_array($role, $validRoles, true)) {
             $role = 'LECTURER';
         }
-        if (!in_array($staffType, $validTypes, true)) {
+        if ($role === 'STUDENT') {
+            $staffType = 'Student';
+            if ($designation === '') $designation = 'Student';
+        } elseif (!in_array($staffType, $validTypes, true)) {
             $staffType = 'Teaching';
         }
 
@@ -367,19 +410,27 @@ class DirectoryController
 
         EventBroadcaster::dispatch('staff.created', $createdStaff);
 
+        $emailSent = false;
+        if ($sendWelcomeEmail && $createdStaff) {
+            $mailRes = MailService::sendWelcomeEmail($createdStaff, $password);
+            $emailSent = !empty($mailRes['sent']);
+        }
+
         return [
             'success' => true,
-            'message' => "{$firstName} {$lastName} ({$payrollNumber}) onboarded successfully.",
+            'email_sent' => $emailSent,
+            'message' => "{$firstName} {$lastName} ({$payrollNumber}) onboarded successfully" . ($emailSent ? " and welcome email dispatched to {$email}." : '.'),
             'staff' => $createdStaff
         ];
     }
 
     /**
      * POST /api/departments
-     * Create a new academic department (Dean, Registrar, SuperAdmin only)
+     * Create a new academic department or student cohort department (with optional assigned tutors)
      */
     public function storeDepartment(array $params, array $input, array $currentStaff): array
     {
+        self::ensurePresenceSchema();
         if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
             http_response_code(403);
             return ['success' => false, 'error' => 'Only Deans, Academic Registrars, or SuperAdmins can create departments.'];
@@ -388,11 +439,16 @@ class DirectoryController
         $name = trim((string)($input['name'] ?? ''));
         $code = strtoupper(trim((string)($input['code'] ?? '')));
         $description = trim((string)($input['description'] ?? ''));
+        $deptType = strtoupper(trim((string)($input['department_type'] ?? 'STAFF')));
+        if (!in_array($deptType, ['STAFF', 'STUDENT_COHORT'], true)) {
+            $deptType = 'STAFF';
+        }
         $createChannel = !isset($input['create_channel']) || (bool)$input['create_channel'];
+        $tutorIds = is_array($input['tutor_ids'] ?? null) ? $input['tutor_ids'] : [];
 
         if ($name === '' || $code === '') {
             http_response_code(422);
-            return ['success' => false, 'error' => 'Department name and short code (e.g. BUS, MED) are required.'];
+            return ['success' => false, 'error' => 'Department name and short code (e.g. BUS, CS-Y2) are required.'];
         }
 
         $dup = Database::fetchOne("SELECT id FROM departments WHERE UPPER(code) = UPPER(:code)", ['code' => $code]);
@@ -402,13 +458,14 @@ class DirectoryController
         }
 
         $deptId = Database::insertAndReturnId("
-            INSERT INTO departments (name, code, description)
-            VALUES (:name, :code, :description)
+            INSERT INTO departments (name, code, description, department_type)
+            VALUES (:name, :code, :description, :dept_type)
             RETURNING id
         ", [
             'name' => $name,
             'code' => $code,
-            'description' => $description !== '' ? $description : null
+            'description' => $description !== '' ? $description : null,
+            'dept_type' => $deptType
         ]);
 
         if ($createChannel) {
@@ -418,14 +475,19 @@ class DirectoryController
             if ($existingChan) {
                 $chanCode .= '-' . strtolower($code);
             }
+            $chanName = ($deptType === 'STUDENT_COHORT') ? $name : "{$name} Faculty";
+            $defaultDesc = ($deptType === 'STUDENT_COHORT')
+                ? "Student cohort & tutor discussion channel for {$name}"
+                : "Official departmental channel for {$name}";
+
             $chanId = Database::insertAndReturnId("
                 INSERT INTO channels (name, code, description, department_id, type, created_by)
                 VALUES (:name, :code, :desc, :dept_id, 'DEPT_PUBLIC', :created_by)
                 RETURNING id
             ", [
-                'name' => "{$name} Faculty",
+                'name' => $chanName,
                 'code' => $chanCode,
-                'desc' => $description !== '' ? $description : "Official departmental channel for {$name}",
+                'desc' => $description !== '' ? $description : $defaultDesc,
                 'dept_id' => $deptId,
                 'created_by' => $currentStaff['id']
             ]);
@@ -438,6 +500,20 @@ class DirectoryController
                 'cid' => $chanId,
                 'sid' => $currentStaff['id']
             ]);
+
+            // Enroll any assigned tutors/lecturers as MODERATORs in this student department's channel
+            foreach ($tutorIds as $tid) {
+                $tid = trim((string)$tid);
+                if ($tid === '' || $tid === $currentStaff['id']) continue;
+                Database::execute("
+                    INSERT INTO channel_members (channel_id, staff_id, role)
+                    VALUES (:cid, :sid, 'MODERATOR')
+                    ON CONFLICT (channel_id, staff_id) DO NOTHING
+                ", [
+                    'cid' => $chanId,
+                    'sid' => $tid
+                ]);
+            }
         }
 
         $dept = Database::fetchOne("SELECT * FROM departments WHERE id = :id", ['id' => $deptId]);
@@ -520,7 +596,7 @@ class DirectoryController
         $firstName = isset($input['first_name']) && trim((string)$input['first_name']) !== '' ? trim((string)$input['first_name']) : $existing['first_name'];
         $lastName = isset($input['last_name']) && trim((string)$input['last_name']) !== '' ? trim((string)$input['last_name']) : $existing['last_name'];
         $designation = isset($input['designation']) ? trim((string)$input['designation']) : $existing['designation'];
-        $staffType = isset($input['staff_type']) && in_array($input['staff_type'], ['Teaching', 'Non-Teaching', 'Adjunct'], true) ? $input['staff_type'] : $existing['staff_type'];
+        $staffType = isset($input['staff_type']) && in_array($input['staff_type'], ['Teaching', 'Non-Teaching', 'Adjunct', 'Student'], true) ? $input['staff_type'] : $existing['staff_type'];
         $phone = array_key_exists('phone', $input) ? (trim((string)$input['phone']) ?: null) : $existing['phone'];
         $officeRoom = array_key_exists('office_room', $input) ? (trim((string)$input['office_room']) ?: null) : $existing['office_room'];
         $departmentId = array_key_exists('department_id', $input) ? ($input['department_id'] ?: null) : $existing['department_id'];
@@ -551,7 +627,7 @@ class DirectoryController
 
         if (!empty($input['role'])) {
             $role = strtoupper(trim((string)$input['role']));
-            $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK'];
+            $validRoles = ['SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK', 'STUDENT'];
             if (in_array($role, $validRoles, true)) {
                 Database::execute("UPDATE users SET role = :role WHERE id = :uid", [
                     'role' => $role,
@@ -762,6 +838,9 @@ class DirectoryController
         $name = isset($input['name']) && trim((string)$input['name']) !== '' ? trim((string)$input['name']) : $existing['name'];
         $code = isset($input['code']) && trim((string)$input['code']) !== '' ? strtoupper(trim((string)$input['code'])) : $existing['code'];
         $description = array_key_exists('description', $input) ? (trim((string)$input['description']) ?: null) : $existing['description'];
+        $deptType = isset($input['department_type']) && in_array(strtoupper((string)$input['department_type']), ['STAFF', 'STUDENT_COHORT'], true)
+            ? strtoupper((string)$input['department_type'])
+            : ($existing['department_type'] ?? 'STAFF');
         $hodId = array_key_exists('hod_id', $input) ? ($input['hod_id'] ?: null) : $existing['hod_id'];
 
         $dup = Database::fetchOne("SELECT id FROM departments WHERE UPPER(code) = UPPER(:code) AND id <> :id", [
@@ -775,12 +854,13 @@ class DirectoryController
 
         Database::execute("
             UPDATE departments
-            SET name = :name, code = :code, description = :description, hod_id = :hod_id
+            SET name = :name, code = :code, description = :description, department_type = :dept_type, hod_id = :hod_id
             WHERE id = :id
         ", [
             'name' => $name,
             'code' => $code,
             'description' => $description,
+            'dept_type' => $deptType,
             'hod_id' => $hodId,
             'id' => $deptId
         ]);

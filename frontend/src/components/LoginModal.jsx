@@ -90,8 +90,8 @@ export default function LoginModal({ isOpen, onClose }) {
           </h2>
           <p className="text-slate-500 dark:text-slate-400 mt-1">
             {mode === 'login'
-              ? 'Academic Staff & Department Intranet'
-              : 'Enter your payroll number or email to receive a 6-digit code'}
+              ? 'Academic Staff, Tutors & Student Portal'
+              : 'Enter your payroll/admission number or email to receive a 6-digit code'}
           </p>
         </div>
 
@@ -113,14 +113,14 @@ export default function LoginModal({ isOpen, onClose }) {
           <form onSubmit={handleLogin} className="space-y-3">
             <div>
               <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
-                Staff Payroll Number or Email
+                Payroll / Admission Number or Email
               </label>
               <input
                 type="text"
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="e.g. 2629 or name@college.ac.ke"
+                placeholder="e.g. 2629, ADM-2026-001, or email"
                 className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-indigo-600"
               />
             </div>

@@ -41,7 +41,11 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   const [deptName, setDeptName] = useState('');
   const [deptCode, setDeptCode] = useState('');
   const [deptDesc, setDeptDesc] = useState('');
+  const [deptType, setDeptType] = useState('STAFF'); // 'STAFF' | 'STUDENT_COHORT'
   const [createDeptChannel, setCreateDeptChannel] = useState(true);
+  const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true);
+  const [availableTutors, setAvailableTutors] = useState([]);
+  const [selectedTutorIds, setSelectedTutorIds] = useState([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -71,6 +75,13 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   useEffect(() => {
     if (isOpen) {
       loadDepartments();
+      apiClient.get('/staff')
+        .then((res) => {
+          if (res.data?.success) {
+            setAvailableTutors((res.data.staff || []).filter((s) => s.user_role !== 'STUDENT'));
+          }
+        })
+        .catch(() => {});
       setError('');
       setCreatedRecord(null);
       setCopied(false);
@@ -117,18 +128,20 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
         password,
         role,
         department_id: departmentId || null,
-        designation: designation.trim() || 'Faculty Member',
-        staff_type: staffType,
+        designation: designation.trim() || (role === 'STUDENT' ? 'Student' : 'Faculty Member'),
+        staff_type: role === 'STUDENT' ? 'Student' : staffType,
         office_room: officeRoom.trim(),
         phone: phone.trim(),
-        teaching_units: teachingUnits.trim()
+        teaching_units: teachingUnits.trim(),
+        send_email: sendWelcomeEmail
       });
 
       if (res.data?.success) {
         const newStaff = res.data.staff;
         setCreatedRecord({
           staff: newStaff,
-          rawPassword: password
+          rawPassword: password,
+          emailSent: Boolean(res.data.email_sent)
         });
         if (onStaffCreated) onStaffCreated(newStaff);
       }
@@ -149,13 +162,17 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
         name: deptName.trim(),
         code: deptCode.trim().toUpperCase(),
         description: deptDesc.trim(),
-        create_channel: createDeptChannel
+        department_type: deptType,
+        create_channel: createDeptChannel,
+        tutor_ids: deptType === 'STUDENT_COHORT' ? selectedTutorIds : []
       });
 
       if (res.data?.success) {
         setDeptName('');
         setDeptCode('');
         setDeptDesc('');
+        setDeptType('STAFF');
+        setSelectedTutorIds([]);
         loadDepartments();
         if (onDepartmentCreated) onDepartmentCreated(res.data.department);
         setTab('staff');
@@ -191,12 +208,13 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   const handleDownloadSampleCsv = () => {
     const sample =
       'first_name,last_name,email,payroll_number,password,role,department_code,designation,staff_type,phone,office_room\n' +
-      'Jane,Mwangi,jane.mwangi@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,Lecturer in Data Science,Teaching,+254712345678,Block B Room 102\n';
+      'Jane,Mwangi,jane.mwangi@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,Lecturer in Data Science,Teaching,+254712345678,Block B Room 102\n' +
+      'Brian,Otieno,brian.otieno@students.college.ac.ke,ADM-2026-001,Campus@2026,STUDENT,CS-Y2,BSc Computer Science Year 2,Student,+254722111222,Main Campus\n';
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'campusconnect_staff_template.csv';
+    a.download = 'campusconnect_members_template.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -250,9 +268,9 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
               <UserPlus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Onboard Real Staff & Departments</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Onboard Staff, Students &amp; Departments</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Create real user logins and auto-enroll them into campus & department channels
+                Create staff or student logins, auto-enroll into department channels &amp; dispatch welcome emails
               </p>
             </div>
           </div>
@@ -317,13 +335,18 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
           {/* Success Invite Card */}
           {createdRecord ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/40">
-                <div className="flex items-center space-x-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm mb-1">
+              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/40 space-y-1">
+                <div className="flex items-center space-x-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
                   <CheckCircle2 className="w-5 h-5" />
-                  <span>Staff Account Ready!</span>
+                  <span>Account Ready!</span>
                 </div>
                 <p className="text-emerald-700 dark:text-emerald-200/80 text-xs">
-                  <strong>{createdRecord.staff.first_name} {createdRecord.staff.last_name}</strong> has been created and enrolled in Campus Broadcasts &amp; their department channels. Share these login details with them:
+                  <strong>{createdRecord.staff.first_name} {createdRecord.staff.last_name}</strong> ({createdRecord.staff.user_role}) has been created and enrolled in their department channel.
+                </p>
+                <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                  {createdRecord.emailSent
+                    ? `✉ Welcome email with login credentials was dispatched to ${createdRecord.staff.email}.`
+                    : `Note: Server email could not be confirmed — you can also copy & share the credentials below.`}
                 </p>
               </div>
 
@@ -407,13 +430,15 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Payroll / Staff ID *</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {role === 'STUDENT' ? 'Admission / Reg Number *' : 'Payroll / Staff ID *'}
+                  </label>
                   <input
                     type="text"
                     required
                     value={payrollNumber}
                     onChange={(e) => setPayrollNumber(e.target.value)}
-                    placeholder="e.g. PAY-2001"
+                    placeholder={role === 'STUDENT' ? 'e.g. ADM-2026-001' : 'e.g. PAY-2001'}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
                   />
                 </div>
@@ -453,14 +478,16 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Department</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Department / Class</label>
                   <select
                     value={departmentId}
                     onChange={(e) => setDepartmentId(e.target.value)}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
                     {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}{d.department_type === 'STUDENT_COHORT' ? ' (Students)' : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -468,10 +495,16 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Portal Role</label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value;
+                      setRole(nextRole);
+                      if (nextRole === 'STUDENT') setStaffType('Student');
+                      else if (staffType === 'Student') setStaffType('Teaching');
+                    }}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
-                    <option value="LECTURER">Lecturer</option>
+                    <option value="STUDENT">Student</option>
+                    <option value="LECTURER">Lecturer / Tutor</option>
                     <option value="HOD">Head of Dept (HOD)</option>
                     <option value="DEAN">Dean</option>
                     <option value="REGISTRAR">Academic Registrar</option>
@@ -480,13 +513,14 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Staff Type</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Member Type</label>
                   <select
                     value={staffType}
                     onChange={(e) => setStaffType(e.target.value)}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   >
-                    <option value="Teaching">Teaching</option>
+                    <option value="Student">Student</option>
+                    <option value="Teaching">Teaching / Tutor</option>
                     <option value="Non-Teaching">Non-Teaching</option>
                     <option value="Adjunct">Adjunct</option>
                   </select>
@@ -539,6 +573,16 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                 </div>
               </div>
 
+              <label className="flex items-center space-x-2 text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={sendWelcomeEmail}
+                  onChange={(e) => setSendWelcomeEmail(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Send welcome email with login credentials to the registered email</span>
+              </label>
+
               <div className="pt-2 flex items-center justify-end space-x-2">
                 <button
                   type="button"
@@ -552,7 +596,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   disabled={submitting}
                   className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold shadow-sm"
                 >
-                  {submitting ? 'Creating Account...' : 'Create Staff Account'}
+                  {submitting ? 'Creating Account...' : role === 'STUDENT' ? 'Create Student Account' : 'Create Staff Account'}
                 </button>
               </div>
             </form>
@@ -624,15 +668,47 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
           ) : (
             /* Add Department Form */
             <form onSubmit={handleCreateDepartment} className="space-y-3">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Department Audience *</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeptType('STAFF')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      deptType === 'STAFF'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-600 text-indigo-900 dark:text-white'
+                        : 'bg-zinc-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">Faculty / Staff Dept</div>
+                    <div className="text-[10px] opacity-80">Lecturers, HODs &amp; admin staff</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeptType('STUDENT_COHORT')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      deptType === 'STUDENT_COHORT'
+                        ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-600 text-teal-900 dark:text-white'
+                        : 'bg-zinc-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">Student Cohort / Class</div>
+                    <div className="text-[10px] opacity-80">Purely students &amp; their tutors</div>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Department Name *</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {deptType === 'STUDENT_COHORT' ? 'Student Class / Department Name *' : 'Department Name *'}
+                  </label>
                   <input
                     type="text"
                     required
                     value={deptName}
                     onChange={(e) => setDeptName(e.target.value)}
-                    placeholder="e.g. School of Business & Economics"
+                    placeholder={deptType === 'STUDENT_COHORT' ? 'e.g. BSc Computer Science — Year 2' : 'e.g. School of Business & Economics'}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
                   />
                 </div>
@@ -644,7 +720,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                     maxLength={15}
                     value={deptCode}
                     onChange={(e) => setDeptCode(e.target.value)}
-                    placeholder="e.g. SBE"
+                    placeholder={deptType === 'STUDENT_COHORT' ? 'e.g. CS-Y2' : 'e.g. SBE'}
                     className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white font-mono uppercase focus:outline-none focus:border-indigo-600"
                   />
                 </div>
@@ -656,10 +732,44 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   rows={2}
                   value={deptDesc}
                   onChange={(e) => setDeptDesc(e.target.value)}
-                  placeholder="Department scope and faculty programs..."
+                  placeholder={deptType === 'STUDENT_COHORT' ? 'Class units, cohort year, and tutor coordination...' : 'Department scope and faculty programs...'}
                   className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600 resize-none"
                 />
               </div>
+
+              {/* Assign Tutors / Lecturers when creating a Student Cohort Department */}
+              {deptType === 'STUDENT_COHORT' && availableTutors.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-teal-50/60 dark:bg-slate-800/60 border border-teal-200 dark:border-slate-700 space-y-1.5">
+                  <div className="font-bold text-teal-900 dark:text-teal-300 text-[11px]">
+                    Assign Tutors / Lecturers ({selectedTutorIds.length} selected)
+                  </div>
+                  <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {availableTutors.map((t) => {
+                      const checked = selectedTutorIds.includes(t.id);
+                      return (
+                        <label
+                          key={t.id}
+                          className="flex items-center space-x-2 p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-[11px]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedTutorIds((prev) =>
+                                checked ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                              )
+                            }
+                            className="rounded border-slate-300 text-teal-600"
+                          />
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            {t.first_name} {t.last_name} ({t.user_role})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <label className="flex items-center space-x-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
@@ -668,7 +778,11 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   onChange={(e) => setCreateDeptChannel(e.target.checked)}
                   className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
-                <span>Automatically create a public department channel</span>
+                <span>
+                  {deptType === 'STUDENT_COHORT'
+                    ? 'Automatically create class channel & enroll assigned tutors as moderators'
+                    : 'Automatically create a public department channel'}
+                </span>
               </label>
 
               <div className="pt-2 flex items-center justify-end space-x-2">

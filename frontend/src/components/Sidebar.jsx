@@ -526,15 +526,17 @@ export default function Sidebar({
           <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
             <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
               <Building2 className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
-              Departments
+              {staff?.user_role === 'STUDENT' ? 'My Classes' : 'Departments'}
             </span>
-            <button
-              onClick={onOpenCreateChannel}
-              title="Create New Channel"
-              className="p-1 lg:p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-            </button>
+            {staff?.user_role !== 'STUDENT' && (
+              <button
+                onClick={onOpenCreateChannel}
+                title="Create New Channel"
+                className="p-1 lg:p-0.5 rounded text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="space-y-1 lg:space-y-0.5">

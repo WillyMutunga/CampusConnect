@@ -45,6 +45,7 @@ CREATE TABLE departments (
     name VARCHAR(150) NOT NULL,
     code VARCHAR(20) NOT NULL UNIQUE,
     description TEXT,
+    department_type VARCHAR(30) NOT NULL DEFAULT 'STAFF' CHECK (department_type IN ('STAFF', 'STUDENT_COHORT')),
     hod_id UUID NULL, -- Circular foreign key added after staff_profiles
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -56,12 +57,12 @@ CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(50) NOT NULL CHECK (role IN ('SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK')),
+    role VARCHAR(50) NOT NULL CHECK (role IN ('SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK', 'STUDENT')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ----------------------------------------------------------------------------
--- 3. STAFF PROFILES
+-- 3. STAFF & STUDENT PROFILES
 -- ----------------------------------------------------------------------------
 CREATE TABLE staff_profiles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -71,7 +72,7 @@ CREATE TABLE staff_profiles (
     first_name VARCHAR(100) NOT NULL,
     last_name VARCHAR(100) NOT NULL,
     designation VARCHAR(150) NOT NULL,
-    staff_type VARCHAR(50) NOT NULL CHECK (staff_type IN ('Teaching', 'Non-Teaching', 'Adjunct')),
+    staff_type VARCHAR(50) NOT NULL CHECK (staff_type IN ('Teaching', 'Non-Teaching', 'Adjunct', 'Student')),
     phone VARCHAR(60),
     office_room VARCHAR(120),
     consultation_hours VARCHAR(255),

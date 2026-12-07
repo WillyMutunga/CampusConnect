@@ -195,6 +195,10 @@ class ChannelController
      */
     public function store(array $params, array $input, array $currentStaff): array
     {
+        if (($currentStaff['user_role'] ?? '') === 'STUDENT') {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Students cannot create channels. Please ask your tutor or department admin.'];
+        }
         $name = trim($input['name'] ?? '');
         $description = trim($input['description'] ?? '');
         $type = $input['type'] ?? 'DEPT_PUBLIC';

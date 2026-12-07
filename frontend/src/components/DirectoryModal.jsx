@@ -320,7 +320,8 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                   className="bg-zinc-50 dark:bg-slate-800 text-base sm:text-xs text-slate-800 dark:text-white px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-600"
                 >
                   <option value="">All Types</option>
-                  <option value="Teaching">Teaching</option>
+                  <option value="Student">Student</option>
+                  <option value="Teaching">Teaching / Tutor</option>
                   <option value="Non-Teaching">Non-Teaching</option>
                   <option value="Adjunct">Adjunct</option>
                 </select>
@@ -372,7 +373,8 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                     onChange={(e) => setEditingStaff({ ...editingStaff, user_role: e.target.value })}
                     className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
                   >
-                    <option value="LECTURER">Lecturer</option>
+                    <option value="STUDENT">Student</option>
+                    <option value="LECTURER">Lecturer / Tutor</option>
                     <option value="HOD">HOD</option>
                     <option value="DEAN">Dean</option>
                     <option value="REGISTRAR">Registrar</option>
@@ -654,9 +656,16 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                 <div key={d.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center space-x-2">
+                      <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                         <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
                           {d.code}
+                        </span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          d.department_type === 'STUDENT_COHORT'
+                            ? 'bg-teal-50 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}>
+                          {d.department_type === 'STUDENT_COHORT' ? 'Student Cohort' : 'Staff Dept'}
                         </span>
                         <h4 className="font-bold text-slate-900 dark:text-white text-sm">{d.name}</h4>
                       </div>

@@ -5,6 +5,7 @@ namespace CampusConnect\Controllers;
 
 use CampusConnect\Database;
 use CampusConnect\Auth\JWT;
+use CampusConnect\Services\MailService;
 use Throwable;
 
 class AuthController
@@ -307,16 +308,19 @@ class AuthController
             'code' => $code
         ]);
 
-        $fromEmail = getenv('MAIL_FROM') ?: 'no-reply@campusconnect.skysoftsystems.co.ke';
         $subject = 'CampusConnect Password Reset Code';
-        $body = "Hello {$user['first_name']},\r\n\r\n"
-            . "Your CampusConnect password reset code is: {$code}\r\n"
-            . "This code expires in 15 minutes.\r\n\r\n"
-            . "If you did not request this reset, you can safely ignore this message.\r\n"
-            . "— CampusConnect Academic Portal";
-        $headers = "From: CampusConnect <{$fromEmail}>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+        $safeName = htmlspecialchars((string)$user['first_name'], ENT_QUOTES, 'UTF-8');
+        $html = "<div style=\"font-family:sans-serif;max-width:480px;margin:16px auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;\">"
+            . "<h2 style=\"margin-top:0;color:#312e81;\">CampusConnect Password Reset</h2>"
+            . "<p>Hello <strong>{$safeName}</strong>,</p>"
+            . "<p>Your 6-digit password reset code is:</p>"
+            . "<div style=\"font-size:24px;font-weight:bold;letter-spacing:4px;font-family:monospace;background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #cbd5e1;text-align:center;\">{$code}</div>"
+            . "<p style=\"font-size:12px;color:#64748b;margin-top:16px;\">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>"
+            . "</div>";
+        $plain = "Hello {$user['first_name']},\n\nYour CampusConnect password reset code is: {$code}\nThis code expires in 15 minutes.\n";
 
-        $sent = @mail($user['email'], $subject, $body, $headers);
+        $mailRes = MailService::sendHtml($user['email'], $subject, $html, $plain);
+        $sent = !empty($mailRes['sent']);
 
         return [
             'success' => true,
