@@ -20,12 +20,13 @@ import {
   setSoundEnabled as persistSoundEnabled,
   playNotificationSound,
   getNotificationPermission,
+  isIosBrowserNotStandalone,
   enableNotificationsFlow,
   syncPushSubscriptionIfGranted,
   notifyIncomingAlert,
   updateUnreadIndicators
 } from './utils/notifications';
-import { ShieldAlert, Bell, X } from 'lucide-react';
+import { ShieldAlert, Bell, BellRing, X } from 'lucide-react';
 
 export default function App() {
   const { staff, token, permissions, signedOut } = useAuth();
@@ -76,6 +77,8 @@ export default function App() {
   const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
   const [soundEnabled, setSoundEnabled] = useState(() => isSoundEnabled());
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState(() => sessionStorage.getItem('campus_push_banner_dismissed') === '1');
+  const isIosSafariHint = isIosBrowserNotStandalone();
 
   const activeTargetRef = useRef(activeTarget);
   const channelsRef = useRef(channels);
@@ -971,8 +974,48 @@ export default function App() {
     activeTarget?.data?.type === 'CAMPUS_BROADCAST' &&
     !permissions?.can_post_official_memo;
 
+  const showPushBanner = Boolean(token) && !pushBannerDismissed && (notificationPermission === 'default' || isIosSafariHint);
+
   return (
-    <div className="flex h-[100dvh] w-full bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans relative">
+    <div className="flex flex-col h-[100dvh] w-full bg-zinc-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans relative">
+
+      {/* Prominent Top Background Push Prompt Banner (so every staff/student enables background notifications) */}
+      {showPushBanner && (
+        <div className="bg-indigo-700 text-white px-3 py-2 flex items-center justify-between gap-2 text-xs flex-shrink-0 z-30 shadow-sm">
+          <div className="flex items-center space-x-2 min-w-0">
+            <BellRing className="w-4 h-4 text-amber-300 flex-shrink-0 animate-bounce" />
+            <span className="truncate sm:whitespace-normal font-medium">
+              {isIosSafariHint
+                ? 'On iPhone: tap Share → "Add to Home Screen" and open CampusConnect to receive background notifications.'
+                : 'Turn on notifications to get instant alerts even when CampusConnect is closed.'}
+            </span>
+          </div>
+          <div className="flex items-center space-x-1.5 flex-shrink-0">
+            {!isIosSafariHint && (
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                className="px-3 py-1 rounded-md bg-white text-indigo-800 hover:bg-indigo-50 font-bold text-[11px] shadow-sm whitespace-nowrap"
+              >
+                Enable Alerts
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setPushBannerDismissed(true);
+                sessionStorage.setItem('campus_push_banner_dismissed', '1');
+              }}
+              title="Dismiss for this session"
+              className="p-1 rounded hover:bg-white/15 text-indigo-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-1 min-h-0 w-full overflow-hidden relative">
       
       {/* Real-time Toast Banner for Gate Visitors & Urgent Memos */}
       {activeToast && (
@@ -1180,6 +1223,7 @@ export default function App() {
         onClose={() => {}}
       />
 
+      </div>
     </div>
   );
 }

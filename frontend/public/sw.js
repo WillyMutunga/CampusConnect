@@ -57,8 +57,11 @@ self.addEventListener('push', (event) => {
         badge: '/icon-192.png',
         tag: payload.tag || 'campus-notification',
         renotify: true,
+        silent: false,
+        timestamp: Date.now(),
         requireInteraction: Boolean(payload.urgent || payload.kind === 'gate'),
-        vibrate: payload.urgent ? [200, 100, 200, 100, 250] : [150, 75, 150],
+        vibrate: payload.urgent ? [250, 100, 250, 100, 300] : [200, 80, 200],
+        actions: [{ action: 'open', title: 'Open Chat' }],
         data: {
           url: payload.url || '/',
           target_type: payload.target_type || null,

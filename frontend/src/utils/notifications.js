@@ -103,6 +103,14 @@ export function getNotificationPermission() {
   return Notification.permission; // 'default' | 'granted' | 'denied'
 }
 
+export function isIosBrowserNotStandalone() {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+  return isIos && !isStandalone;
+}
+
 /**
  * Register /sw.js and subscribe browser/phone to VAPID Web Push
  */
