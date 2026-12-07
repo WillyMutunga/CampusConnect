@@ -46,6 +46,8 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true);
   const [availableTutors, setAvailableTutors] = useState([]);
   const [selectedTutorIds, setSelectedTutorIds] = useState([]);
+  const [availableChannels, setAvailableChannels] = useState([]);
+  const [selectedChannelIds, setSelectedChannelIds] = useState([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -58,27 +60,37 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
 
   const canCreateDepartment = ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'].includes(staff?.user_role);
 
-  const loadDepartments = () => {
-    apiClient.get('/departments')
-      .then((res) => {
-        if (res.data?.success) {
-          const list = res.data.departments || [];
-          setDepartments(list);
-          if (!departmentId && list.length > 0) {
-            setDepartmentId(staff?.department_id || list[0].id);
-          }
+  const loadDepartments = async (selectId = null) => {
+    try {
+      const res = await apiClient.get(`/departments?_t=${Date.now()}`);
+      if (res.data?.success) {
+        const list = res.data.departments || [];
+        setDepartments(list);
+        if (selectId) {
+          setDepartmentId(selectId);
+        } else if (!departmentId && list.length > 0) {
+          setDepartmentId(staff?.department_id || list[0].id);
         }
-      })
-      .catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
   };
 
   useEffect(() => {
     if (isOpen) {
       loadDepartments();
-      apiClient.get('/staff')
+      apiClient.get(`/staff?_t=${Date.now()}`)
         .then((res) => {
           if (res.data?.success) {
             setAvailableTutors((res.data.staff || []).filter((s) => s.user_role !== 'STUDENT'));
+          }
+        })
+        .catch(() => {});
+      apiClient.get(`/channels?_t=${Date.now()}`)
+        .then((res) => {
+          if (res.data?.success) {
+            setAvailableChannels((res.data.channels || []).filter((c) => c.type !== 'CAMPUS_BROADCAST'));
           }
         })
         .catch(() => {});
@@ -87,6 +99,13 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
       setCopied(false);
     }
   }, [isOpen]);
+
+  // Refresh departments whenever returning to the Add Member tab
+  useEffect(() => {
+    if (isOpen && tab === 'staff') {
+      loadDepartments();
+    }
+  }, [tab]);
 
   if (!isOpen) return null;
 
@@ -109,6 +128,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
     setOfficeRoom('');
     setPhone('');
     setTeachingUnits('');
+    setSelectedChannelIds([]);
     setError('');
     setCreatedRecord(null);
     setCopied(false);
@@ -133,6 +153,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
         office_room: officeRoom.trim(),
         phone: phone.trim(),
         teaching_units: teachingUnits.trim(),
+        channel_ids: selectedChannelIds,
         send_email: sendWelcomeEmail
       });
 
@@ -168,13 +189,20 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
       });
 
       if (res.data?.success) {
+        const createdDept = res.data.department;
         setDeptName('');
         setDeptCode('');
         setDeptDesc('');
         setDeptType('STAFF');
         setSelectedTutorIds([]);
-        loadDepartments();
-        if (onDepartmentCreated) onDepartmentCreated(res.data.department);
+        if (createdDept) {
+          setDepartments((prev) =>
+            prev.some((d) => d.id === createdDept.id) ? prev : [...prev, createdDept]
+          );
+          setDepartmentId(createdDept.id);
+        }
+        await loadDepartments(createdDept?.id || null);
+        if (onDepartmentCreated) onDepartmentCreated(createdDept);
         setTab('staff');
       }
     } catch (err) {
@@ -478,7 +506,18 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Department / Class</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700 dark:text-slate-300">Department / Class</label>
+                    {canCreateDepartment && (
+                      <button
+                        type="button"
+                        onClick={() => { setTab('department'); setError(''); }}
+                        className="text-[10px] font-bold text-indigo-700 dark:text-blue-400 hover:underline"
+                      >
+                        + New
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={departmentId}
                     onChange={(e) => setDepartmentId(e.target.value)}
@@ -572,6 +611,40 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   />
                 </div>
               </div>
+
+              {/* Optional: Also enroll directly into specific channels / committees */}
+              {availableChannels.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="font-semibold text-slate-700 dark:text-slate-300 text-[11px]">
+                    Also Enroll in Channels / Committees (Optional — {selectedChannelIds.length} selected)
+                  </div>
+                  <div className="max-h-24 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {availableChannels.map((ch) => {
+                      const checked = selectedChannelIds.includes(ch.id);
+                      return (
+                        <label
+                          key={ch.id}
+                          className="flex items-center space-x-2 p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-[11px]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedChannelIds((prev) =>
+                                checked ? prev.filter((id) => id !== ch.id) : [...prev, ch.id]
+                              )
+                            }
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            #{ch.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <label className="flex items-center space-x-2 text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                 <input

@@ -386,6 +386,21 @@ class DirectoryController
                 ]);
             }
 
+            // Also enroll in any explicitly selected channels / committees
+            $extraChannelIds = is_array($input['channel_ids'] ?? null) ? $input['channel_ids'] : [];
+            foreach ($extraChannelIds as $cid) {
+                $cid = trim((string)$cid);
+                if ($cid === '') continue;
+                Database::execute("
+                    INSERT INTO channel_members (channel_id, staff_id, role)
+                    VALUES (:channel_id, :staff_id, 'MEMBER')
+                    ON CONFLICT (channel_id, staff_id) DO NOTHING
+                ", [
+                    'channel_id' => $cid,
+                    'staff_id' => $staffId
+                ]);
+            }
+
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
