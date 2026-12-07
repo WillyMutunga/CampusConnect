@@ -14,13 +14,24 @@ import {
   Eye,
   EyeOff,
   Upload,
-  Download
+  Download,
+  GraduationCap
 } from 'lucide-react';
 
 export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepartmentCreated, onStartDM }) {
   const { staff } = useAuth();
-  const [tab, setTab] = useState('staff'); // 'staff' | 'department'
+  const [tab, setTab] = useState('staff'); // 'staff' | 'class' | 'csv' | 'department'
   const [departments, setDepartments] = useState([]);
+  const [classesList, setClassesList] = useState([]);
+  const [classId, setClassId] = useState('');
+  const [selectedTutorClassIds, setSelectedTutorClassIds] = useState([]);
+
+  // Add Class form state
+  const [classDeptId, setClassDeptId] = useState('');
+  const [className, setClassName] = useState('');
+  const [classCode, setClassCode] = useState('');
+  const [classYear, setClassYear] = useState(`${new Date().getFullYear()}/${new Date().getFullYear() + 1}`);
+  const [classTutorIds, setClassTutorIds] = useState([]);
 
   // Staff form state
   const [firstName, setFirstName] = useState('');
@@ -77,9 +88,23 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
     }
   };
 
+  const loadClasses = async (selectClassId = null) => {
+    try {
+      const res = await apiClient.get(`/classes?_t=${Date.now()}`);
+      if (res.data?.success) {
+        const list = res.data.classes || [];
+        setClassesList(list);
+        if (selectClassId) setClassId(selectClassId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       loadDepartments();
+      loadClasses();
       apiClient.get(`/staff?_t=${Date.now()}`)
         .then((res) => {
           if (res.data?.success) {
@@ -90,7 +115,7 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
       apiClient.get(`/channels?_t=${Date.now()}`)
         .then((res) => {
           if (res.data?.success) {
-            setAvailableChannels((res.data.channels || []).filter((c) => c.type !== 'CAMPUS_BROADCAST'));
+            setAvailableChannels((res.data.channels || []).filter((c) => c.type !== 'CAMPUS_BROADCAST' && c.type !== 'STUDENT_CLASS'));
           }
         })
         .catch(() => {});
@@ -100,10 +125,14 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
     }
   }, [isOpen]);
 
-  // Refresh departments whenever returning to the Add Member tab
+  // Refresh departments & classes whenever returning to the Add Member tab
   useEffect(() => {
     if (isOpen && tab === 'staff') {
       loadDepartments();
+      loadClasses();
+    }
+    if (isOpen && tab === 'class' && !classDeptId && departments.length > 0) {
+      setClassDeptId(departmentId || departments[0].id);
     }
   }, [tab]);
 
@@ -148,6 +177,8 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
         password,
         role,
         department_id: departmentId || null,
+        class_id: role === 'STUDENT' ? (classId || null) : null,
+        tutor_class_ids: role !== 'STUDENT' ? selectedTutorClassIds : [],
         designation: designation.trim() || (role === 'STUDENT' ? 'Student' : 'Faculty Member'),
         staff_type: role === 'STUDENT' ? 'Student' : staffType,
         office_room: officeRoom.trim(),
@@ -233,11 +264,46 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
     e.target.value = '';
   };
 
+  const handleCreateClass = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await apiClient.post('/classes', {
+        department_id: classDeptId || departmentId,
+        name: className.trim(),
+        code: classCode.trim().toUpperCase(),
+        academic_year: classYear.trim(),
+        tutor_ids: classTutorIds
+      });
+      if (res.data?.success) {
+        const created = res.data.class;
+        setClassName('');
+        setClassCode('');
+        setClassTutorIds([]);
+        if (created) {
+          setClassesList((prev) => [...prev, created]);
+          setDepartmentId(created.department_id);
+          setClassId(created.id);
+          setRole('STUDENT');
+          setStaffType('Student');
+        }
+        await loadClasses(created?.id || null);
+        if (onDepartmentCreated) onDepartmentCreated(created);
+        setTab('staff');
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to create class');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDownloadSampleCsv = () => {
     const sample =
-      'first_name,last_name,email,payroll_number,password,role,department_code,designation,staff_type,phone,office_room\n' +
-      'Jane,Mwangi,jane.mwangi@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,Lecturer in Data Science,Teaching,+254712345678,Block B Room 102\n' +
-      'Brian,Otieno,brian.otieno@students.college.ac.ke,ADM-2026-001,Campus@2026,STUDENT,CS-Y2,BSc Computer Science Year 2,Student,+254722111222,Main Campus\n';
+      'first_name,last_name,email,payroll_number,password,role,department_code,class_code,designation,staff_type,phone,office_room\n' +
+      'Jane,Mwangi,jane.mwangi@college.ac.ke,PAY-3001,Campus@2026,LECTURER,SCI,,Lecturer in Data Science,Teaching,+254712345678,Block B Room 102\n' +
+      'Brian,Otieno,brian.otieno@students.college.ac.ke,ADM-2026-001,Campus@2026,STUDENT,SCI,CS-Y2,Student,Student,+254722111222,Main Campus\n';
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -322,7 +388,18 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              Add Staff Member
+              Add Member
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTab('class'); setError(''); }}
+              className={`pb-2 px-1 font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                tab === 'class'
+                  ? 'border-teal-600 text-teal-700 dark:text-teal-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              Add Class
             </button>
             <button
               type="button"
@@ -612,6 +689,81 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                 </div>
               </div>
 
+              {/* Student Class Selector (shown when onboarding a Student, filtered by parent Department) */}
+              {role === 'STUDENT' && (
+                <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-700/60 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-teal-900 dark:text-teal-300 text-[11px] flex items-center space-x-1">
+                      <GraduationCap className="w-3.5 h-3.5" />
+                      <span>Enroll Student in Class (under selected Department) *</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => { setClassDeptId(departmentId); setTab('class'); setError(''); }}
+                      className="text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline"
+                    >
+                      + New Class
+                    </button>
+                  </div>
+                  <select
+                    value={classId}
+                    onChange={(e) => setClassId(e.target.value)}
+                    className="w-full bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                  >
+                    <option value="">-- Select Student Class --</option>
+                    {classesList
+                      .filter((cl) => !departmentId || cl.department_id === departmentId)
+                      .map((cl) => (
+                        <option key={cl.id} value={cl.id}>
+                          {cl.code} — {cl.name} ({cl.academic_year || cl.department_code})
+                        </option>
+                      ))}
+                  </select>
+                  {classesList.filter((cl) => !departmentId || cl.department_id === departmentId).length === 0 && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      No classes exist under this department yet. Click <strong>+ New Class</strong> above to create one first.
+                    </p>
+                  )}
+                  <p className="text-[10px] text-teal-800/80 dark:text-teal-300/80">
+                    Students are enrolled strictly into their Class channel &amp; Campus Notices — never into staff-only faculty channels.
+                  </p>
+                </div>
+              )}
+
+              {/* Tutor Class Assignment (shown when onboarding Staff / Tutors) */}
+              {role !== 'STUDENT' && classesList.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-teal-50/50 dark:bg-slate-800/60 border border-teal-200/80 dark:border-slate-700 space-y-1.5">
+                  <div className="font-semibold text-teal-900 dark:text-teal-300 text-[11px]">
+                    Assign as Tutor to Student Classes (Optional — {selectedTutorClassIds.length} selected)
+                  </div>
+                  <div className="max-h-24 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {classesList.map((cl) => {
+                      const checked = selectedTutorClassIds.includes(cl.id);
+                      return (
+                        <label
+                          key={cl.id}
+                          className="flex items-center space-x-2 p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-[11px]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedTutorClassIds((prev) =>
+                                checked ? prev.filter((id) => id !== cl.id) : [...prev, cl.id]
+                              )
+                            }
+                            className="rounded border-slate-300 text-teal-600"
+                          />
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            {cl.code} — {cl.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Optional: Also enroll directly into specific channels / committees */}
               {availableChannels.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
@@ -670,6 +822,121 @@ export default function AddStaffModal({ isOpen, onClose, onStaffCreated, onDepar
                   className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold shadow-sm"
                 >
                   {submitting ? 'Creating Account...' : role === 'STUDENT' ? 'Create Student Account' : 'Create Staff Account'}
+                </button>
+              </div>
+            </form>
+          ) : tab === 'class' ? (
+            /* Add Student Class inside a Department */
+            <form onSubmit={handleCreateClass} className="space-y-3">
+              <div className="p-3 rounded-xl bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-700/60 text-teal-900 dark:text-teal-200 text-xs">
+                <div className="font-bold flex items-center space-x-1.5">
+                  <GraduationCap className="w-4 h-4 text-teal-600" />
+                  <span>Create a Student Class Inside a Department</span>
+                </div>
+                <p className="text-[11px] opacity-85 mt-0.5">
+                  Classes live under their parent academic department, get their own dedicated class channel, and keep student discussions cleanly separated from staff-only department channels.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Parent Academic Department *</label>
+                <select
+                  required
+                  value={classDeptId || departmentId}
+                  onChange={(e) => setClassDeptId(e.target.value)}
+                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                >
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Class / Cohort Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={className}
+                    onChange={(e) => setClassName(e.target.value)}
+                    placeholder="e.g. BSc Computer Science — Year 2"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Class Code *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={25}
+                    value={classCode}
+                    onChange={(e) => setClassCode(e.target.value)}
+                    placeholder="e.g. CS-Y2"
+                    className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs font-mono uppercase text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Academic Year / Intake</label>
+                <input
+                  type="text"
+                  value={classYear}
+                  onChange={(e) => setClassYear(e.target.value)}
+                  placeholder="e.g. 2026/2027"
+                  className="w-full bg-zinc-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                />
+              </div>
+
+              {availableTutors.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="font-bold text-slate-700 dark:text-slate-300 text-[11px]">
+                    Assign Tutors / Lecturers to this Class ({classTutorIds.length} selected)
+                  </div>
+                  <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {availableTutors.map((t) => {
+                      const checked = classTutorIds.includes(t.id);
+                      return (
+                        <label
+                          key={t.id}
+                          className="flex items-center space-x-2 p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-[11px]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setClassTutorIds((prev) =>
+                                checked ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                              )
+                            }
+                            className="rounded border-slate-300 text-teal-600"
+                          />
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            {t.first_name} {t.last_name} ({t.user_role})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold shadow-sm flex items-center space-x-1.5"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>{submitting ? 'Creating Class...' : 'Create Student Class'}</span>
                 </button>
               </div>
             </form>

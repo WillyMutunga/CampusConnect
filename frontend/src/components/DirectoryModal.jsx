@@ -17,7 +17,8 @@ import {
   UserCheck,
   Trash2,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  GraduationCap
 } from 'lucide-react';
 
 const STATUS_DOT = {
@@ -32,7 +33,7 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
   const { staff: currentStaff } = useAuth();
   const isAdmin = ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'].includes(currentStaff?.user_role);
 
-  const [activeTab, setActiveTab] = useState('staff'); // 'staff' | 'departments'
+  const [activeTab, setActiveTab] = useState('staff'); // 'staff' | 'classes' | 'departments'
   const [query, setQuery] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [staffType, setStaffType] = useState('');
@@ -40,6 +41,8 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
   const [includeInactive, setIncludeInactive] = useState(false);
 
   const [departments, setDepartments] = useState([]);
+  const [classesList, setClassesList] = useState([]);
+  const [editingClass, setEditingClass] = useState(null);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'err', text }
@@ -57,6 +60,14 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
     apiClient.get('/departments')
       .then((res) => {
         if (res.data?.success) setDepartments(res.data.departments || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const fetchClasses = useCallback(() => {
+    apiClient.get('/classes')
+      .then((res) => {
+        if (res.data?.success) setClassesList(res.data.classes || []);
       })
       .catch(() => {});
   }, []);
@@ -83,11 +94,13 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
       setEditingStaff(null);
       setResettingStaff(null);
       setEditingDept(null);
+      setEditingClass(null);
       setFeedback(null);
       return;
     }
     fetchDepartments();
-  }, [isOpen, fetchDepartments]);
+    fetchClasses();
+  }, [isOpen, fetchDepartments, fetchClasses]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,6 +126,7 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
         designation: editingStaff.designation,
         role: editingStaff.user_role,
         department_id: editingStaff.department_id || null,
+        class_id: editingStaff.user_role === 'STUDENT' ? (editingStaff.class_id || null) : null,
         staff_type: editingStaff.staff_type,
         phone: editingStaff.phone || '',
         office_room: editingStaff.office_room || '',
@@ -206,6 +220,44 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
     }
   };
 
+  const handleSaveClassEdit = async (e) => {
+    e.preventDefault();
+    if (!editingClass) return;
+    setSaving(true);
+    try {
+      const res = await apiClient.put(`/classes/${editingClass.id}`, {
+        name: editingClass.name,
+        code: editingClass.code,
+        academic_year: editingClass.academic_year || '',
+        department_id: editingClass.department_id
+      });
+      if (res.data?.success) {
+        showMsg('ok', `Class '${editingClass.name}' updated.`);
+        setEditingClass(null);
+        fetchClasses();
+        onDataChanged?.();
+      }
+    } catch (err) {
+      showMsg('err', err.response?.data?.error || 'Failed to update class.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteClass = async (cl) => {
+    if (!window.confirm(`Archive class "${cl.name}" (${cl.code})? Its class channel will also be archived.`)) return;
+    try {
+      const res = await apiClient.delete(`/classes/${cl.id}`);
+      if (res.data?.success) {
+        showMsg('ok', `Class '${cl.name}' archived.`);
+        fetchClasses();
+        onDataChanged?.();
+      }
+    } catch (err) {
+      showMsg('err', err.response?.data?.error || 'Failed to archive class.');
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm">
       <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88vh]">
@@ -244,7 +296,17 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                Staff Directory ({results.length})
+                Directory ({results.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('classes')}
+                className={`pb-2 font-semibold border-b-2 transition-colors ${
+                  activeTab === 'classes'
+                    ? 'border-teal-600 text-teal-700 dark:text-teal-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                Classes ({classesList.length})
               </button>
               <button
                 onClick={() => setActiveTab('departments')}
@@ -254,7 +316,7 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                Manage Departments ({departments.length})
+                Departments ({departments.length})
               </button>
             </div>
 
@@ -493,6 +555,11 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
                                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                                   {person.payroll_number}
                                 </span>
+                                {person.class_code && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">
+                                    Class: {person.class_code}
+                                  </span>
+                                )}
                                 {person.is_active === false && (
                                   <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
                                     Suspended
@@ -594,8 +661,110 @@ export default function DirectoryModal({ isOpen, onClose, onStartDM, onDataChang
               )}
             </div>
           </>
+        ) : activeTab === 'classes' ? (
+          /* TAB 2: MANAGE STUDENT CLASSES UNDER DEPARTMENTS */
+          <div className="flex-1 overflow-y-auto p-4 bg-zinc-50/60 dark:bg-slate-950/40 space-y-3 text-xs">
+            {editingClass && (
+              <form onSubmit={handleSaveClassEdit} className="p-3.5 rounded-xl bg-teal-50/80 dark:bg-slate-800 border border-teal-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex items-center justify-between font-bold text-teal-900 dark:text-teal-300">
+                  <span>Edit Class: {editingClass.code}</span>
+                  <button type="button" onClick={() => setEditingClass(null)}><X className="w-4 h-4" /></button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={editingClass.name}
+                    onChange={(e) => setEditingClass({ ...editingClass, name: e.target.value })}
+                    placeholder="Class Name"
+                    className="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={editingClass.code}
+                    onChange={(e) => setEditingClass({ ...editingClass, code: e.target.value.toUpperCase() })}
+                    placeholder="Code"
+                    className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-base sm:text-xs font-mono uppercase text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={editingClass.department_id}
+                    onChange={(e) => setEditingClass({ ...editingClass, department_id: e.target.value })}
+                    className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
+                  >
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={editingClass.academic_year || ''}
+                    onChange={(e) => setEditingClass({ ...editingClass, academic_year: e.target.value })}
+                    placeholder="Academic Year (e.g. 2026/2027)"
+                    className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <button type="button" onClick={() => setEditingClass(null)} className="px-3 py-1.5 rounded-md bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600">Cancel</button>
+                  <button type="submit" disabled={saving} className="px-3.5 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white font-bold">
+                    {saving ? 'Saving...' : 'Save Class'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {classesList.length === 0 ? (
+              <div className="text-center py-12 text-slate-500">
+                No student classes created yet. Use <strong>Add Staff → Add Class</strong> to create a class under any department.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {classesList.map((cl) => (
+                  <div key={cl.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+                    <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 flex items-center space-x-1">
+                        <GraduationCap className="w-3 h-3" />
+                        <span>{cl.code}</span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        Dept: {cl.department_code}
+                      </span>
+                      <h4 className="font-bold text-slate-900 dark:text-white text-sm">{cl.name}</h4>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {cl.department_name} {cl.academic_year ? `• ${cl.academic_year}` : ''}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span><strong>{cl.student_count}</strong> student(s)</span>
+                      <span><strong>{cl.tutor_count}</strong> assigned tutor(s)</span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingClass({ ...cl })}
+                        className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-teal-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit Class</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClass(cl)}
+                        className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 text-[11px] font-semibold ml-auto"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Archive</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         ) : (
-          /* TAB 2: MANAGE DEPARTMENTS */
+          /* TAB 3: MANAGE DEPARTMENTS */
           <div className="flex-1 overflow-y-auto p-4 bg-zinc-50/60 dark:bg-slate-950/40 space-y-3 text-xs">
             {editingDept && (
               <form onSubmit={handleSaveDeptEdit} className="p-3.5 rounded-xl bg-indigo-50/80 dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 space-y-2.5">

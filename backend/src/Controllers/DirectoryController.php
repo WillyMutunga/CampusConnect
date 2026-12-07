@@ -25,6 +25,22 @@ class DirectoryController
             $pdo->exec("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'REGISTRAR', 'SECURITY_DESK', 'STUDENT'))");
             $pdo->exec("ALTER TABLE staff_profiles DROP CONSTRAINT IF EXISTS staff_profiles_staff_type_check");
             $pdo->exec("ALTER TABLE staff_profiles ADD CONSTRAINT staff_profiles_staff_type_check CHECK (staff_type IN ('Teaching', 'Non-Teaching', 'Adjunct', 'Student'))");
+            $pdo->exec("ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_type_check");
+            $pdo->exec("ALTER TABLE channels ADD CONSTRAINT channels_type_check CHECK (type IN ('CAMPUS_BROADCAST', 'DEPT_PUBLIC', 'COMMITTEE_PRIVATE', 'STUDENT_CLASS'))");
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS academic_classes (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    department_id UUID NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+                    name VARCHAR(150) NOT NULL,
+                    code VARCHAR(30) NOT NULL UNIQUE,
+                    academic_year VARCHAR(30),
+                    channel_id UUID REFERENCES channels(id) ON DELETE SET NULL,
+                    created_by UUID REFERENCES staff_profiles(id) ON DELETE SET NULL,
+                    is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            ");
+            $pdo->exec("ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS class_id UUID REFERENCES academic_classes(id) ON DELETE SET NULL");
         } catch (Throwable $e) {
             // ignore if already upgraded
         }
@@ -134,6 +150,9 @@ class DirectoryController
                 sp.is_active,
                 sp.last_seen_at,
                 sp.department_id,
+                sp.class_id,
+                ac.name as class_name,
+                ac.code as class_code,
                 d.name as department_name,
                 d.code as department_code,
                 u.email,
@@ -158,6 +177,7 @@ class DirectoryController
             FROM staff_profiles sp
             JOIN users u ON u.id = sp.user_id
             LEFT JOIN departments d ON d.id = sp.department_id
+            LEFT JOIN academic_classes ac ON ac.id = sp.class_id
             WHERE {$whereSql}
             ORDER BY 
                 CASE sp.status
@@ -266,6 +286,7 @@ class DirectoryController
         $password = (string)($input['password'] ?? '');
         $role = strtoupper(trim((string)($input['role'] ?? 'LECTURER')));
         $departmentId = !empty($input['department_id']) ? trim((string)$input['department_id']) : ($currentStaff['department_id'] ?? null);
+        $classId = !empty($input['class_id']) ? trim((string)$input['class_id']) : null;
         $designation = trim((string)($input['designation'] ?? ($role === 'STUDENT' ? 'Student' : 'Lecturer')));
         $staffType = trim((string)($input['staff_type'] ?? ($role === 'STUDENT' ? 'Student' : 'Teaching')));
         $phone = trim((string)($input['phone'] ?? ''));
@@ -321,6 +342,21 @@ class DirectoryController
             $avatarUrl = "https://ui-avatars.com/api/?name={$initials}&background=3730a3&color=ffffff&bold=true&size=128";
         }
 
+        // If student is assigned to a class, align department_id with the class's parent department
+        $classChannelId = null;
+        if ($classId !== null) {
+            $classRow = Database::fetchOne("SELECT id, department_id, channel_id, name FROM academic_classes WHERE id = :cid AND is_archived = FALSE", ['cid' => $classId]);
+            if ($classRow) {
+                $departmentId = $classRow['department_id'];
+                $classChannelId = $classRow['channel_id'];
+                if ($role === 'STUDENT' && ($designation === '' || $designation === 'Student')) {
+                    $designation = "Student — {$classRow['name']}";
+                }
+            } else {
+                $classId = null;
+            }
+        }
+
         $pdo = Database::getConnection();
         $pdo->beginTransaction();
 
@@ -339,11 +375,11 @@ class DirectoryController
 
             $staffId = Database::insertAndReturnId("
                 INSERT INTO staff_profiles (
-                    user_id, payroll_number, department_id, first_name, last_name,
+                    user_id, payroll_number, department_id, class_id, first_name, last_name,
                     designation, staff_type, phone, office_room, consultation_hours,
                     teaching_units, status, avatar_url, is_active
                 ) VALUES (
-                    :user_id, :payroll_number, :department_id, :first_name, :last_name,
+                    :user_id, :payroll_number, :department_id, :class_id, :first_name, :last_name,
                     :designation, :staff_type, :phone, :office_room, :consultation_hours,
                     :teaching_units, 'Online', :avatar_url, TRUE
                 ) RETURNING id
@@ -351,9 +387,10 @@ class DirectoryController
                 'user_id' => $userId,
                 'payroll_number' => $payrollNumber,
                 'department_id' => $departmentId ?: null,
+                'class_id' => ($role === 'STUDENT') ? $classId : null,
                 'first_name' => $firstName,
                 'last_name' => $lastName,
-                'designation' => $designation !== '' ? $designation : 'Faculty Member',
+                'designation' => $designation !== '' ? $designation : ($role === 'STUDENT' ? 'Student' : 'Faculty Member'),
                 'staff_type' => $staffType,
                 'phone' => $phone !== '' ? $phone : null,
                 'office_room' => $officeRoom !== '' ? $officeRoom : null,
@@ -362,18 +399,28 @@ class DirectoryController
                 'avatar_url' => $avatarUrl
             ]);
 
-            // Auto-enroll in all Campus Broadcasts and their Department Public channels
-            $autoChannels = Database::fetchAll("
-                SELECT id FROM channels
-                WHERE is_archived = FALSE
-                  AND (
-                      type = 'CAMPUS_BROADCAST'
-                      OR (type = 'DEPT_PUBLIC' AND (:dept_id::uuid IS NOT NULL AND department_id = :dept_id2::uuid))
-                  )
-            ", [
-                'dept_id' => $departmentId ?: null,
-                'dept_id2' => $departmentId ?: null
-            ]);
+            // Auto-enroll in Campus Broadcasts; Staff also join their Department Public channel; Students ONLY join their Class channel (never staff-only Dept channels!)
+            if ($role === 'STUDENT') {
+                $autoChannels = Database::fetchAll("
+                    SELECT id FROM channels
+                    WHERE is_archived = FALSE AND type = 'CAMPUS_BROADCAST'
+                ");
+                if ($classChannelId) {
+                    $autoChannels[] = ['id' => $classChannelId];
+                }
+            } else {
+                $autoChannels = Database::fetchAll("
+                    SELECT id FROM channels
+                    WHERE is_archived = FALSE
+                      AND (
+                          type = 'CAMPUS_BROADCAST'
+                          OR (type = 'DEPT_PUBLIC' AND (:dept_id::uuid IS NOT NULL AND department_id = :dept_id2::uuid))
+                      )
+                ", [
+                    'dept_id' => $departmentId ?: null,
+                    'dept_id2' => $departmentId ?: null
+                ]);
+            }
 
             foreach ($autoChannels as $ch) {
                 Database::execute("
@@ -384,6 +431,24 @@ class DirectoryController
                     'channel_id' => $ch['id'],
                     'staff_id' => $staffId
                 ]);
+            }
+
+            // If onboarding a Tutor/Lecturer with assigned classes, enroll them as MODERATOR in each class channel
+            $tutorClassIds = is_array($input['tutor_class_ids'] ?? null) ? $input['tutor_class_ids'] : [];
+            if ($role !== 'STUDENT' && !empty($tutorClassIds)) {
+                foreach ($tutorClassIds as $tcid) {
+                    $tc = Database::fetchOne("SELECT channel_id FROM academic_classes WHERE id = :id", ['id' => trim((string)$tcid)]);
+                    if (!empty($tc['channel_id'])) {
+                        Database::execute("
+                            INSERT INTO channel_members (channel_id, staff_id, role)
+                            VALUES (:channel_id, :staff_id, 'MODERATOR')
+                            ON CONFLICT (channel_id, staff_id) DO NOTHING
+                        ", [
+                            'channel_id' => $tc['channel_id'],
+                            'staff_id' => $staffId
+                        ]);
+                    }
+                }
             }
 
             // Also enroll in any explicitly selected channels / committees
@@ -615,6 +680,7 @@ class DirectoryController
         $phone = array_key_exists('phone', $input) ? (trim((string)$input['phone']) ?: null) : $existing['phone'];
         $officeRoom = array_key_exists('office_room', $input) ? (trim((string)$input['office_room']) ?: null) : $existing['office_room'];
         $departmentId = array_key_exists('department_id', $input) ? ($input['department_id'] ?: null) : $existing['department_id'];
+        $classId = array_key_exists('class_id', $input) ? ($input['class_id'] ?: null) : ($existing['class_id'] ?? null);
         $isActive = array_key_exists('is_active', $input) ? (bool)$input['is_active'] : (bool)$existing['is_active'];
 
         Database::execute("
@@ -626,6 +692,7 @@ class DirectoryController
                 phone = :phone,
                 office_room = :office_room,
                 department_id = :department_id,
+                class_id = :class_id,
                 is_active = :is_active
             WHERE id = :id
         ", [
@@ -636,9 +703,22 @@ class DirectoryController
             'phone' => $phone,
             'office_room' => $officeRoom,
             'department_id' => $departmentId,
+            'class_id' => $classId,
             'is_active' => $isActive ? 'TRUE' : 'FALSE',
             'id' => $targetStaffId
         ]);
+
+        // If student moved to a new class, enroll them in that class's channel
+        if ($classId && $classId !== ($existing['class_id'] ?? null)) {
+            $newClass = Database::fetchOne("SELECT channel_id FROM academic_classes WHERE id = :cid", ['cid' => $classId]);
+            if (!empty($newClass['channel_id'])) {
+                Database::execute("
+                    INSERT INTO channel_members (channel_id, staff_id, role)
+                    VALUES (:cid, :sid, 'MEMBER')
+                    ON CONFLICT (channel_id, staff_id) DO NOTHING
+                ", ['cid' => $newClass['channel_id'], 'sid' => $targetStaffId]);
+            }
+        }
 
         if (!empty($input['role'])) {
             $role = strtoupper(trim((string)$input['role']));
@@ -791,6 +871,11 @@ class DirectoryController
         foreach ($deptRows as $d) {
             $deptMap[$d['code']] = $d['id'];
         }
+        $classRows = Database::fetchAll("SELECT id, UPPER(code) as code FROM academic_classes WHERE is_archived = FALSE");
+        $classMap = [];
+        foreach ($classRows as $cl) {
+            $classMap[$cl['code']] = $cl['id'];
+        }
 
         $created = 0;
         $skipped = 0;
@@ -799,6 +884,7 @@ class DirectoryController
         foreach ($rows as $idx => $row) {
             $rowNum = $idx + 1;
             $deptCode = strtoupper(trim((string)($row['department_code'] ?? '')));
+            $classCode = strtoupper(trim((string)($row['class_code'] ?? '')));
             $rowInput = [
                 'first_name' => $row['first_name'] ?? '',
                 'last_name' => $row['last_name'] ?? '',
@@ -807,6 +893,7 @@ class DirectoryController
                 'password' => !empty($row['password']) ? $row['password'] : 'Campus@2026',
                 'role' => $row['role'] ?? 'LECTURER',
                 'department_id' => $deptMap[$deptCode] ?? ($currentStaff['department_id'] ?? null),
+                'class_id' => $classMap[$classCode] ?? null,
                 'designation' => $row['designation'] ?? 'Lecturer',
                 'staff_type' => $row['staff_type'] ?? 'Teaching',
                 'phone' => $row['phone'] ?? '',
@@ -906,5 +993,229 @@ class DirectoryController
         Database::execute("DELETE FROM departments WHERE id = :id", ['id' => $deptId]);
 
         return ['success' => true, 'message' => 'Department deleted successfully.'];
+    }
+
+    /**
+     * GET /api/classes
+     * List all active student classes/cohorts grouped under their parent departments
+     */
+    public function classes(array $params, array $input, array $currentStaff): array
+    {
+        self::ensurePresenceSchema();
+        $deptId = $_GET['department_id'] ?? null;
+        $where = "ac.is_archived = FALSE";
+        $queryParams = [];
+        if (!empty($deptId)) {
+            $where .= " AND ac.department_id = :dept_id";
+            $queryParams['dept_id'] = $deptId;
+        }
+
+        $classes = Database::fetchAll("
+            SELECT
+                ac.*,
+                d.name as department_name,
+                d.code as department_code,
+                (SELECT COUNT(*) FROM staff_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.class_id = ac.id AND sp.is_active = TRUE AND u.role = 'STUDENT') as student_count,
+                (SELECT COUNT(*) FROM channel_members cm JOIN staff_profiles sp ON sp.id = cm.staff_id JOIN users u ON u.id = sp.user_id WHERE cm.channel_id = ac.channel_id AND u.role <> 'STUDENT') as tutor_count
+            FROM academic_classes ac
+            JOIN departments d ON d.id = ac.department_id
+            WHERE {$where}
+            ORDER BY d.code ASC, ac.name ASC
+        ", $queryParams);
+
+        foreach ($classes as &$cl) {
+            $cl['student_count'] = (int)($cl['student_count'] ?? 0);
+            $cl['tutor_count'] = (int)($cl['tutor_count'] ?? 0);
+        }
+
+        return ['success' => true, 'classes' => $classes];
+    }
+
+    /**
+     * POST /api/classes
+     * Create a new Student Class inside a parent Department, auto-create its STUDENT_CLASS channel, and assign tutors
+     */
+    public function storeClass(array $params, array $input, array $currentStaff): array
+    {
+        self::ensurePresenceSchema();
+        if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, HODs, Registrars, or SuperAdmins can create student classes.'];
+        }
+
+        $departmentId = trim((string)($input['department_id'] ?? ''));
+        $name = trim((string)($input['name'] ?? ''));
+        $code = strtoupper(trim((string)($input['code'] ?? '')));
+        $academicYear = trim((string)($input['academic_year'] ?? date('Y') . '/' . (date('Y') + 1)));
+        $tutorIds = is_array($input['tutor_ids'] ?? null) ? $input['tutor_ids'] : [];
+
+        if ($departmentId === '' || $name === '' || $code === '') {
+            http_response_code(422);
+            return ['success' => false, 'error' => 'Parent department, class name, and short code (e.g. CS-Y2) are required.'];
+        }
+
+        $dept = Database::fetchOne("SELECT id, name, code FROM departments WHERE id = :id", ['id' => $departmentId]);
+        if (!$dept) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Parent department not found.'];
+        }
+
+        $dup = Database::fetchOne("SELECT id FROM academic_classes WHERE UPPER(code) = UPPER(:code)", ['code' => $code]);
+        if ($dup) {
+            http_response_code(409);
+            return ['success' => false, 'error' => "Class code '{$code}' already exists."];
+        }
+
+        $pdo = Database::getConnection();
+        $pdo->beginTransaction();
+        try {
+            // Create dedicated STUDENT_CLASS channel for this class
+            $chanCode = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '-', $code . '-' . $name));
+            $chanCode = trim(substr($chanCode, 0, 70), '-');
+            $existingChan = Database::fetchOne("SELECT id FROM channels WHERE code = :c", ['c' => $chanCode]);
+            if ($existingChan) {
+                $chanCode .= '-' . substr(bin2hex(random_bytes(2)), 0, 4);
+            }
+
+            $channelId = Database::insertAndReturnId("
+                INSERT INTO channels (name, code, description, department_id, type, created_by)
+                VALUES (:name, :code, :desc, :dept_id, 'STUDENT_CLASS', :created_by)
+                RETURNING id
+            ", [
+                'name' => "{$name} ({$code})",
+                'code' => $chanCode,
+                'desc' => "{$dept['name']} — Student Class ({$academicYear})",
+                'dept_id' => $departmentId,
+                'created_by' => $currentStaff['id']
+            ]);
+
+            $classId = Database::insertAndReturnId("
+                INSERT INTO academic_classes (department_id, name, code, academic_year, channel_id, created_by)
+                VALUES (:dept_id, :name, :code, :ay, :cid, :created_by)
+                RETURNING id
+            ", [
+                'dept_id' => $departmentId,
+                'name' => $name,
+                'code' => $code,
+                'ay' => $academicYear !== '' ? $academicYear : null,
+                'cid' => $channelId,
+                'created_by' => $currentStaff['id']
+            ]);
+
+            // Creator is ADMIN of the class channel
+            Database::execute("
+                INSERT INTO channel_members (channel_id, staff_id, role)
+                VALUES (:cid, :sid, 'ADMIN')
+                ON CONFLICT (channel_id, staff_id) DO NOTHING
+            ", ['cid' => $channelId, 'sid' => $currentStaff['id']]);
+
+            // Assigned Tutors/Lecturers join as MODERATORs
+            foreach ($tutorIds as $tid) {
+                $tid = trim((string)$tid);
+                if ($tid === '' || $tid === $currentStaff['id']) continue;
+                Database::execute("
+                    INSERT INTO channel_members (channel_id, staff_id, role)
+                    VALUES (:cid, :sid, 'MODERATOR')
+                    ON CONFLICT (channel_id, staff_id) DO NOTHING
+                ", ['cid' => $channelId, 'sid' => $tid]);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        $created = Database::fetchOne("
+            SELECT ac.*, d.name as department_name, d.code as department_code
+            FROM academic_classes ac
+            JOIN departments d ON d.id = ac.department_id
+            WHERE ac.id = :id
+        ", ['id' => $classId]);
+
+        EventBroadcaster::dispatch('channel.members_updated', [
+            'channel_id' => $channelId,
+            'action' => 'class_created'
+        ]);
+
+        return [
+            'success' => true,
+            'message' => "Class '{$name}' ({$code}) created under {$dept['name']}.",
+            'class' => $created
+        ];
+    }
+
+    /**
+     * PUT /api/classes/{id}
+     * Rename/edit a class or move academic year
+     */
+    public function updateClass(array $params, array $input, array $currentStaff): array
+    {
+        self::ensurePresenceSchema();
+        if (!AuthMiddleware::canPostOfficialMemo($currentStaff)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, HODs, Registrars, or SuperAdmins can edit classes.'];
+        }
+
+        $classId = $params['id'];
+        $existing = Database::fetchOne("SELECT * FROM academic_classes WHERE id = :id", ['id' => $classId]);
+        if (!$existing) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Class not found.'];
+        }
+
+        $name = isset($input['name']) && trim((string)$input['name']) !== '' ? trim((string)$input['name']) : $existing['name'];
+        $code = isset($input['code']) && trim((string)$input['code']) !== '' ? strtoupper(trim((string)$input['code'])) : $existing['code'];
+        $academicYear = array_key_exists('academic_year', $input) ? (trim((string)$input['academic_year']) ?: null) : $existing['academic_year'];
+        $departmentId = !empty($input['department_id']) ? trim((string)$input['department_id']) : $existing['department_id'];
+
+        Database::execute("
+            UPDATE academic_classes
+            SET name = :name, code = :code, academic_year = :ay, department_id = :dept_id
+            WHERE id = :id
+        ", [
+            'name' => $name,
+            'code' => $code,
+            'ay' => $academicYear,
+            'dept_id' => $departmentId,
+            'id' => $classId
+        ]);
+
+        if (!empty($existing['channel_id'])) {
+            Database::execute("UPDATE channels SET name = :cname, department_id = :dept_id WHERE id = :cid", [
+                'cname' => "{$name} ({$code})",
+                'dept_id' => $departmentId,
+                'cid' => $existing['channel_id']
+            ]);
+        }
+
+        return ['success' => true, 'message' => "Class '{$name}' updated successfully."];
+    }
+
+    /**
+     * DELETE /api/classes/{id}
+     * Archive a class and its class channel cleanly
+     */
+    public function deleteClass(array $params, array $input, array $currentStaff): array
+    {
+        self::ensurePresenceSchema();
+        if (!in_array($currentStaff['user_role'] ?? '', ['SUPER_ADMIN', 'DEAN', 'REGISTRAR'], true)) {
+            http_response_code(403);
+            return ['success' => false, 'error' => 'Only Deans, Registrars, or SuperAdmins can archive classes.'];
+        }
+
+        $classId = $params['id'];
+        $existing = Database::fetchOne("SELECT * FROM academic_classes WHERE id = :id", ['id' => $classId]);
+        if (!$existing) {
+            http_response_code(404);
+            return ['success' => false, 'error' => 'Class not found.'];
+        }
+
+        Database::execute("UPDATE academic_classes SET is_archived = TRUE WHERE id = :id", ['id' => $classId]);
+        if (!empty($existing['channel_id'])) {
+            Database::execute("UPDATE channels SET is_archived = TRUE WHERE id = :cid", ['cid' => $existing['channel_id']]);
+        }
+
+        return ['success' => true, 'message' => "Class '{$existing['name']}' has been archived."];
     }
 }

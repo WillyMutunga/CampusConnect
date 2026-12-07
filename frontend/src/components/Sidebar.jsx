@@ -24,7 +24,8 @@ import {
   VolumeX,
   Download,
   Settings,
-  X
+  X,
+  GraduationCap
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
@@ -67,6 +68,7 @@ export default function Sidebar({
 
   const broadcasts = channels.filter(c => c.type === 'CAMPUS_BROADCAST');
   const deptChannels = channels.filter(c => c.type === 'DEPT_PUBLIC');
+  const studentClassChannels = channels.filter(c => c.type === 'STUDENT_CLASS');
   const committeeChannels = channels.filter(c => c.type === 'COMMITTEE_PRIVATE');
 
   const filterList = (list) => {
@@ -106,6 +108,7 @@ export default function Sidebar({
 
   const visibleBroadcasts = filterList(broadcasts);
   const visibleDeptChannels = filterList(deptChannels);
+  const visibleStudentClasses = filterList(studentClassChannels);
   const visibleCommittees = filterList(committeeChannels);
 
   const currentStatus = STATUS_CONFIG[staff?.status] || STATUS_CONFIG['Online'];
@@ -521,14 +524,14 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* Tier 2: Department Channels */}
-        <div>
-          <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
-            <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
-              <Building2 className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
-              {staff?.user_role === 'STUDENT' ? 'My Classes' : 'Departments'}
-            </span>
-            {staff?.user_role !== 'STUDENT' && (
+        {/* Tier 2: Department Channels (Staff-only — hidden from Students) */}
+        {staff?.user_role !== 'STUDENT' && (
+          <div>
+            <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+              <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center">
+                <Building2 className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
+                Departments
+              </span>
               <button
                 onClick={onOpenCreateChannel}
                 title="Create New Channel"
@@ -536,40 +539,83 @@ export default function Sidebar({
               >
                 <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
               </button>
-            )}
-          </div>
+            </div>
 
-          <div className="space-y-1 lg:space-y-0.5">
-            {visibleDeptChannels.map(channel => {
-              const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
-              return (
-                <button
-                  key={channel.id}
-                  onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
-                  className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-indigo-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5 lg:space-x-2 truncate">
-                    <Hash className={`w-4 h-4 lg:w-3.5 lg:h-3.5 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} />
-                    <span className="truncate">{channel.name}</span>
-                  </div>
-                  {channel.unread_count > 0 && !isActive ? (
-                    <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white">
-                      {channel.unread_count}
-                    </span>
-                  ) : (
-                    <span className={`text-xs lg:text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
-                      {channel.member_count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <div className="space-y-1 lg:space-y-0.5">
+              {visibleDeptChannels.map(channel => {
+                const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
+                return (
+                  <button
+                    key={channel.id}
+                    onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
+                    className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
+                      isActive
+                        ? 'bg-indigo-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-slate-200 dark:active:bg-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2.5 lg:space-x-2 truncate">
+                      <Hash className={`w-4 h-4 lg:w-3.5 lg:h-3.5 flex-shrink-0 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} />
+                      <span className="truncate">{channel.name}</span>
+                    </div>
+                    {channel.unread_count > 0 && !isActive ? (
+                      <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-indigo-600 text-white">
+                        {channel.unread_count}
+                      </span>
+                    ) : (
+                      <span className={`text-xs lg:text-[10px] ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                        {channel.member_count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Tier 2B: Student Classes / Cohorts (My Class for Students; Student Classes for Tutors/Admins) */}
+        {visibleStudentClasses.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between px-2 mb-1.5 lg:mb-1">
+              <span className="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 flex items-center">
+                <GraduationCap className="w-3.5 h-3.5 lg:w-3 lg:h-3 mr-1" />
+                {staff?.user_role === 'STUDENT' ? 'My Class' : 'Student Classes'}
+              </span>
+            </div>
+
+            <div className="space-y-1 lg:space-y-0.5">
+              {visibleStudentClasses.map(channel => {
+                const isActive = activeTarget?.type === 'channel' && activeTarget?.id === channel.id;
+                return (
+                  <button
+                    key={channel.id}
+                    onClick={() => onSelectTarget({ type: 'channel', id: channel.id, data: channel })}
+                    className={`w-full flex items-center justify-between px-3 lg:px-2.5 py-3 lg:py-1.5 rounded-xl lg:rounded-md text-sm lg:text-xs font-medium transition-all ${
+                      isActive
+                        ? 'bg-teal-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:bg-teal-100 dark:active:bg-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2.5 lg:space-x-2 truncate">
+                      <GraduationCap className={`w-4 h-4 lg:w-3.5 lg:h-3.5 flex-shrink-0 ${isActive ? 'text-teal-200' : 'text-teal-600 dark:text-teal-400'}`} />
+                      <span className="truncate">{channel.name}</span>
+                    </div>
+                    {channel.unread_count > 0 && !isActive ? (
+                      <span className="px-2 lg:px-1.5 py-0.5 lg:py-0.2 rounded-full text-[11px] lg:text-[10px] font-bold bg-teal-600 text-white">
+                        {channel.unread_count}
+                      </span>
+                    ) : (
+                      <span className={`text-xs lg:text-[10px] ${isActive ? 'text-teal-200' : 'text-slate-400'}`}>
+                        {channel.member_count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Tier 3: Committees (Private — shown only if user is enrolled in at least one) */}
         {visibleCommittees.length > 0 && (

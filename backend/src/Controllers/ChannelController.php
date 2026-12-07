@@ -42,11 +42,14 @@ class ChannelController
             return null;
         }
 
+        $isStudent = ($currentStaff['user_role'] ?? '') === 'STUDENT';
+
         if ($isSuperAdmin || $channel['type'] === 'CAMPUS_BROADCAST' || !empty($channel['is_member'])) {
             return $channel;
         }
 
-        if ($channel['type'] === 'DEPT_PUBLIC' && ($channel['department_id'] === null || $channel['department_id'] === $deptId)) {
+        // Staff-only DEPT_PUBLIC channels are accessible to same-department staff (never students!)
+        if (!$isStudent && $channel['type'] === 'DEPT_PUBLIC' && ($channel['department_id'] === null || $channel['department_id'] === $deptId)) {
             return $channel;
         }
 
@@ -63,6 +66,7 @@ class ChannelController
         $deptId = $currentStaff['department_id'] ?? null;
         $canBroadcast = AuthMiddleware::canPostOfficialMemo($currentStaff);
         $isSuperAdmin = ($currentStaff['user_role'] ?? '') === 'SUPER_ADMIN';
+        $isStudent = ($currentStaff['user_role'] ?? '') === 'STUDENT';
 
         $sql = "
             SELECT 
@@ -108,7 +112,7 @@ class ChannelController
             WHERE c.is_archived = FALSE
               AND (
                   c.type = 'CAMPUS_BROADCAST'
-                  OR (c.type = 'DEPT_PUBLIC' AND (c.department_id = :dept_id OR c.department_id IS NULL))
+                  OR (:is_student = FALSE AND c.type = 'DEPT_PUBLIC' AND (c.department_id = :dept_id OR c.department_id IS NULL))
                   OR cm.staff_id IS NOT NULL
                   OR :is_super_admin = TRUE
               )
@@ -116,8 +120,9 @@ class ChannelController
                 CASE c.type
                     WHEN 'CAMPUS_BROADCAST' THEN 1
                     WHEN 'DEPT_PUBLIC' THEN 2
-                    WHEN 'COMMITTEE_PRIVATE' THEN 3
-                    ELSE 4
+                    WHEN 'STUDENT_CLASS' THEN 3
+                    WHEN 'COMMITTEE_PRIVATE' THEN 4
+                    ELSE 5
                 END,
                 c.name ASC
         ";
@@ -126,6 +131,7 @@ class ChannelController
             'staff_id_unread' => $staffId,
             'staff_id_join' => $staffId,
             'dept_id' => $deptId,
+            'is_student' => $isStudent ? 'TRUE' : 'FALSE',
             'is_super_admin' => $isSuperAdmin ? 'TRUE' : 'FALSE'
         ]);
 

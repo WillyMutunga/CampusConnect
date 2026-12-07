@@ -103,6 +103,10 @@ $router->get('/api/departments', [DirectoryController::class, 'departments'], tr
 $router->post('/api/departments', [DirectoryController::class, 'storeDepartment'], true);
 $router->put('/api/departments/{id}', [DirectoryController::class, 'updateDepartment'], true);
 $router->delete('/api/departments/{id}', [DirectoryController::class, 'deleteDepartment'], true);
+$router->get('/api/classes', [DirectoryController::class, 'classes'], true);
+$router->post('/api/classes', [DirectoryController::class, 'storeClass'], true);
+$router->put('/api/classes/{id}', [DirectoryController::class, 'updateClass'], true);
+$router->delete('/api/classes/{id}', [DirectoryController::class, 'deleteClass'], true);
 $router->post('/api/staff/status', [DirectoryController::class, 'updateStatus'], true);
 
 // ============================================================================
