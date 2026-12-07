@@ -1,7 +1,8 @@
 {
+  "id": "/",
   "name": "CampusConnect Academic Portal",
   "short_name": "CampusConnect",
-  "description": "College staff communication, departmental collaboration, senate circulars, and campus security gate alerts.",
+  "description": "College staff & student communication, departmental collaboration, senate circulars, and campus security gate alerts.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -13,13 +14,25 @@
       "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

@@ -76,7 +76,11 @@ export default function App() {
   // WhatsApp-style Notification, Sound & PWA Install state
   const [notificationPermission, setNotificationPermission] = useState(() => getNotificationPermission());
   const [soundEnabled, setSoundEnabled] = useState(() => isSoundEnabled());
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(() => window.__deferredInstallPrompt || null);
+  const [isInstalledPwa, setIsInstalledPwa] = useState(() =>
+    Boolean(window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true)
+  );
+  const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
   const [pushBannerDismissed, setPushBannerDismissed] = useState(() => sessionStorage.getItem('campus_push_banner_dismissed') === '1');
   const isIosSafariHint = isIosBrowserNotStandalone();
 
@@ -208,12 +212,22 @@ export default function App() {
 
     const handleBeforeInstall = (e) => {
       e.preventDefault();
+      window.__deferredInstallPrompt = e;
       setDeferredInstallPrompt(e);
     };
+    const handleInstallAvailable = () => {
+      if (window.__deferredInstallPrompt) {
+        setDeferredInstallPrompt(window.__deferredInstallPrompt);
+      }
+    };
     const handleAppInstalled = () => {
+      window.__deferredInstallPrompt = null;
       setDeferredInstallPrompt(null);
+      setIsInstalledPwa(true);
+      setIsInstallGuideOpen(false);
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('campus:install-available', handleInstallAvailable);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     const handleSwMessage = (event) => {
@@ -244,6 +258,7 @@ export default function App() {
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('campus:install-available', handleInstallAvailable);
       window.removeEventListener('appinstalled', handleAppInstalled);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
@@ -904,10 +919,22 @@ export default function App() {
   };
 
   const handleInstallPwa = async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    setDeferredInstallPrompt(null);
+    const promptEvent = deferredInstallPrompt || window.__deferredInstallPrompt;
+    if (promptEvent) {
+      try {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice?.outcome === 'accepted') {
+          setIsInstalledPwa(true);
+        }
+        window.__deferredInstallPrompt = null;
+        setDeferredInstallPrompt(null);
+        return;
+      } catch {
+        // Fall through to manual install guide
+      }
+    }
+    setIsInstallGuideOpen(true);
   };
 
   const handleEditMessage = async (messageId, newContent) => {
@@ -1066,7 +1093,7 @@ export default function App() {
           soundEnabled={soundEnabled}
           onEnableNotifications={handleEnableNotifications}
           onToggleSound={handleToggleSound}
-          canInstallPwa={Boolean(deferredInstallPrompt)}
+          canInstallPwa={!isInstalledPwa}
           onInstallPwa={handleInstallPwa}
         />
       </div>
@@ -1147,6 +1174,60 @@ export default function App() {
             />
           </div>
         </>
+      )}
+
+      {/* Mobile / Browser PWA Install Guide Modal (shown when native 1-tap prompt isn't available) */}
+      {isInstallGuideOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/65 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="p-4 bg-indigo-700 text-white flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <img src="/icon-192.png" alt="CampusConnect" className="w-8 h-8 rounded-lg bg-white p-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">Install CampusConnect</h3>
+                  <p className="text-[11px] text-indigo-100">Add to your phone Home Screen</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsInstallGuideOpen(false)}
+                className="p-1 rounded-md hover:bg-white/15"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs text-slate-700 dark:text-slate-300">
+              {isIosSafariHint ? (
+                <div className="space-y-2">
+                  <p className="font-semibold text-slate-900 dark:text-white">On iPhone / iPad (Safari):</p>
+                  <ol className="list-decimal pl-5 space-y-1.5">
+                    <li>Tap the <strong>Share</strong> icon (<span className="font-mono">↑</span>) at the bottom of Safari.</li>
+                    <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                    <li>Tap <strong>Add</strong> in the top-right corner, then open CampusConnect from your Home Screen.</li>
+                  </ol>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="font-semibold text-slate-900 dark:text-white">On Android (Chrome / Edge / Samsung Internet):</p>
+                  <ol className="list-decimal pl-5 space-y-1.5">
+                    <li>Tap the <strong>browser menu</strong> (<strong>⋮</strong> in the top-right corner).</li>
+                    <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+                    <li>Confirm <strong>Install</strong> to place CampusConnect on your Home Screen with full-screen &amp; push alerts.</li>
+                  </ol>
+                </div>
+              )}
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setIsInstallGuideOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs"
+                >
+                  Got It
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modals */}
