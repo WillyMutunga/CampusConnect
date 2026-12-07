@@ -188,7 +188,12 @@ HTML;
             $cmd("RCPT TO:<{$toEmail}>");
             $cmd("DATA");
 
-            $rawMsg = "From: {$fromName} <{$fromEmail}>\r\n"
+            $msgId = '<' . bin2hex(random_bytes(12)) . '@campusconnect.skysoftsystems.co.ke>';
+            $dateHeader = date('r');
+            $rawMsg = "Date: {$dateHeader}\r\n"
+                . "Message-ID: {$msgId}\r\n"
+                . "From: {$fromName} <{$fromEmail}>\r\n"
+                . "Reply-To: {$fromEmail}\r\n"
                 . "To: <{$toEmail}>\r\n"
                 . "Subject: {$subject}\r\n"
                 . "MIME-Version: 1.0\r\n"
@@ -198,7 +203,10 @@ HTML;
             $cmd("QUIT");
             fclose($fp);
 
-            return ['sent' => strpos($dataResp, '250') === 0, 'error' => null];
+            return [
+                'sent' => strpos($dataResp, '250') === 0,
+                'error' => strpos($dataResp, '250') === 0 ? null : trim($dataResp)
+            ];
         } catch (Throwable $e) {
             return ['sent' => false, 'error' => $e->getMessage()];
         }
